@@ -20,6 +20,11 @@
     "url": "/api/exits/placed"
   },
   {
+    "source": "apps/api/rescue.ts",
+    "method": "GET",
+    "url": "/api/rescue/plan"
+  },
+  {
     "source": "apps/api/integrations.ts",
     "method": "GET",
     "url": "/api/integrations"
@@ -110,6 +115,11 @@
     "url": "/api/records"
   },
   {
+    "source": "apps/api/crew-draft.ts",
+    "method": "POST",
+    "url": "/api/crews/draft"
+  },
+  {
     "source": "apps/api/scan.ts",
     "method": "POST",
     "url": "/api/scan"
@@ -118,6 +128,16 @@
     "source": "apps/api/scan.ts",
     "method": "GET",
     "url": "/api/scan/markets"
+  },
+  {
+    "source": "apps/api/second-opinion.ts",
+    "method": "POST",
+    "url": "/api/second-opinion"
+  },
+  {
+    "source": "apps/api/second-opinion.ts",
+    "method": "GET",
+    "url": "/api/second-opinion/markets"
   },
   {
     "source": "apps/api/trades.ts",

@@ -8,9 +8,9 @@ export interface ScanResult {
  why:string;skeptic:{verdict:'PASS'|'KILL';reasons:string[]};scannedAt:number;
 }
 const stopRule='Place the invalidation price at least 2 times the market atr field away from the mark, beyond normal one-hour noise; a closer invalidation is not a valid trade.';
-const publicCopy='Use plain words for a newcomer. Do not name people, companies or products. Do not promise returns. Explain price moves without trading jargon.';
+export const publicCopy='Use plain words for a newcomer. Do not name people, companies or products. Do not promise returns. Explain price moves without trading jargon.';
 const unsuitable=/\b(?:apy|apr|yield|earn|learn|passive income|guaranteed|partner|protected|insured|covered|receipt|mandate|guard|thesis)\b/i;
-const plain=(text:string,fallback:string)=>unsuitable.test(text)?fallback:text;
+export const plain=(text:string,fallback:string)=>unsuitable.test(text)?fallback:text;
 /** Read one public market with the same analysts and model limits as crew inference. */
 export async function scanMarket(db:Database,market:Snapshot):Promise<ScanResult>{
  if(config.SCAN_ENABLED!=='true')throw Error('Scans unavailable');

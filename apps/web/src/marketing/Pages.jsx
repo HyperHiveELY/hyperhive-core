@@ -8,8 +8,10 @@ import WalletCheck from './WalletCheck';
 import {documents} from './content';
 import {DocsPage,WhitepaperPage} from './LongDoc';
 import {docsPage,whitepaper} from './longDocs';
+import {QuickScanSlot} from '../quick-scan/QuickScanSlot.js';
 import './styles.css';
-export default function Pages(){
+export default function Pages(){return <><Page/><QuickScanSlot place="site"/></>;}
+function Page(){
  const route=location.pathname.replace(/^\/+|\/+$/g,'');const page=route==='docs'?docsPage:route==='whitepaper'?whitepaper:documents[route];
  useEffect(()=>{if(route)document.title=`HyperHive — ${uiText(page?.eyebrow??(route==='scan'?'AI trade scanner':route==='check'?'Wallet check':route==='roadmap'?'Roadmap':route==='faq'?'Questions':'Page not found'))}`;});
  if(route==='')return <Landing/>;

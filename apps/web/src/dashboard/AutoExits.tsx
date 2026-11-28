@@ -5,12 +5,13 @@ import {formatPrice} from '@nktkas/hyperliquid/utils';
 import {exitLoss,validateExitPrices,type ExitPlan,type ExitPosition} from '../../../../packages/core/auto-exits.js';
 import {disconnectExitAgent,exitAgentStatus,lockExitAgent,placeAutoExits,removeAutoExits,trackedExitCount,type ExitEdit} from '../auto-exits-wallet.js';
 import {Crosshair,RefreshCw,Wallet,Check} from '../ui/ProductIcons.js';
-import './auto-exits.css';
-type Props={owner:string;coins:string;api:(path:string,body?:unknown)=>Promise<any>;onWallet:()=>void;onBusy:(busy:boolean)=>void;onActivity:()=>void};
+import {nearLiquidation} from '../../../../packages/core/rescue.js';
+import './auto-exits.css';import './rescue.css';
+type Props={owner:string;coins:string;api:(path:string,body?:unknown)=>Promise<any>;onWallet:()=>void;onBusy:(busy:boolean)=>void;onActivity:()=>void;onRescue?:(coins:string)=>void};
 const money=(value:number|null)=>value===null||!Number.isFinite(value)?'—':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:value<1?6:2}).format(value);
 const price=(value:number|null)=>value===null?'—':new Intl.NumberFormat('en-US',{maximumFractionDigits:6}).format(value);
 const missing=(p:ExitPosition)=>!p.existing.sl.length||!p.existing.tp.length;
-export function AutoExits({owner,coins,api,onWallet,onBusy,onActivity}:Props){
+export function AutoExits({owner,coins,api,onWallet,onBusy,onActivity,onRescue}:Props){
  const [plan,setPlan]=useState<ExitPlan|null>(null),[filter,setFilter]=useState(coins),[drafts,setDrafts]=useState<Record<string,{stop:string;tp:string}>>({}),[editing,setEditing]=useState<string[]>([]);
  const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[password,setPassword]=useState(''),[tick,setTick]=useState(0);
  const [access,setAccess]=useState<ReturnType<typeof exitAgentStatus>>({saved:false,expired:false,unlocked:false,expiresAt:undefined}),[tracked,setTracked]=useState(0);
@@ -37,6 +38,7 @@ export function AutoExits({owner,coins,api,onWallet,onBusy,onActivity}:Props){
  const positions=(plan?.positions??[]).filter(p=>filter==='all'||filter.split(',').includes(p.coin.toUpperCase()));
  const edits:ExitEdit[]=positions.filter(p=>missing(p)&&!p.error).map(p=>({coin:p.coin,position:p,stop:p.existing.sl.length?null:Number(drafts[p.coin]?.stop),tp:p.existing.tp.length?null:Number(drafts[p.coin]?.tp)}));
  let invalid='';for(const edit of edits){try{validateExitPrices(edit.position,edit.stop,edit.tp);}catch(e){invalid=`${edit.coin}: ${(e as Error).message}`;break;}}
+ const near=positions.filter(p=>p.mark!==null&&p.liquidation!==null&&nearLiquidation((p.mark-p.liquidation)*(p.side==='long'?1:-1)/p.mark*100));
  const needsPassword=!access.unlocked||access.expired,stale=!!plan&&Date.now()-plan.checkedAt>60000;
  async function act(kind:'add'|'remove'){
   if(working.current)return;working.current=true;setBusy(true);onBusy(true);setError('');setNotice('');
@@ -70,6 +72,7 @@ export function AutoExits({owner,coins,api,onWallet,onBusy,onActivity}:Props){
    {notice&&<div className="exits-message exits-success" role="status"><Check size={19}/>{uiText(notice)}</div>}
    {loading&&!plan&&<section className="panel exits-empty" role="status">{uiText("Loading your Hyperliquid positions…")}</section>}
    {!loading&&plan&&!positions.length&&<section className="panel exits-empty"><Crosshair size={30}/><h2>{plan.positions.length?uiText("No open positions match this selection."):uiText("No open positions on this wallet.")}</h2><p>{uiText("Open a position on Hyperliquid, then come back here to add exits.")}</p>{filter!=='all'&&<button onClick={()=>setFilter('all')}>{uiText("Show all positions")}</button>}</section>}
+   {onRescue&&near.length>0&&<section className="panel rescue-callout"><div><h2>{near.length===1?near[0].coin+uiText(" is close to liquidation"):uiText("Some positions are close to liquidation")}</h2><p>{uiText("Rescue pulls a position back from the edge by closing part of it or adding margin. You review the numbers first.")}</p></div><button disabled={busy} onClick={()=>onRescue(near.length===1?near[0].coin.toUpperCase():'all')}>{uiText("Rescue it")} <span aria-hidden="true">→</span></button></section>}
    <div className="exits-list" aria-busy={busy||loading}>{positions.map(p=>{
     const edit=editing.includes(p.coin),stop=p.existing.sl[0]?.price??Number(drafts[p.coin]?.stop),loss=Number.isFinite(stop)&&stop>0?exitLoss(p.entry,stop,p.size,p.side):null;
     return <article className="panel exit-position" key={p.coin}>

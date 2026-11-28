@@ -104,9 +104,10 @@ CREATE INDEX IF NOT EXISTS fills_crew_time ON fills(crew_id,created_at);
 CREATE INDEX IF NOT EXISTS budgets_day ON budgets(crew_id,day);
 `;
 /** Atomically reserve public scan spending across processes without touching crew balances. */
-export async function reserveScanCall(db:Database,model:string,ceiling:number,cap:number){
+export async function reserveScanCall(db:Database,model:string,ceiling:number,cap:number,pool=''){
  if(!Number.isFinite(ceiling)||ceiling<0||!Number.isFinite(cap)||cap<=0)throw Error('Scan budget unavailable');
- const day=new Date().toISOString().slice(0,10),id=randomUUID();
+ // A named pool keeps its own daily total in the same tables, e.g. 'draft:2026-01-31'.
+ const day=(pool?pool+':':'')+new Date().toISOString().slice(0,10),id=randomUUID();
  return db.transaction(async tx=>{
   await tx.query('INSERT INTO scan_daily_spend(day) VALUES($1) ON CONFLICT(day) DO NOTHING',[day]);
   const held=await tx.query('UPDATE scan_daily_spend SET committed_usd=committed_usd+$2 WHERE day=$1 AND NOT blocked AND committed_usd<$3 AND committed_usd+$2<=$3 RETURNING day',[day,ceiling,cap]);

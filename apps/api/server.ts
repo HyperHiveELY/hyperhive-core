@@ -1,13 +1,16 @@
 import {registerCrewModels} from './crew-models.js';
+import {registerCrewDraft} from './crew-draft.js';
 import {CONTRACT_CHAIN_ID} from '../../packages/core/chain.js';
 import {assertProductionConfig} from '../../packages/core/production.js';
 import {runtimeHealth} from '../../packages/core/runtime-health.js';
 import {productionCsp} from './security.js';
 import {registerPaper} from './paper.js';
 import {registerScan} from './scan.js';
+import {registerSecondOpinion} from './second-opinion.js';
 import {registerTrades} from './trades.js';
 import {registerTokens} from './tokens.js';
 import {registerExits} from './exits.js';
+import {registerRescue} from './rescue.js';
 import {registerHosting} from './hosting.js';
 import {registerSignerIdentity} from './signer-identity.js';
 import {registerWalletCheck,walletCheckRequestLog} from './wallet-check.js';
@@ -71,9 +74,12 @@ export async function createServer(db:Database){
   const siteOrigin=(req:FastifyRequest)=>{const origin=req.headers.origin??'';if(origin!==config.PUBLIC_ORIGIN&&!config.EXTRA_ORIGINS.includes(origin))throw Error('Request origin does not match this deployment');return origin;};
   registerPaper(app,db,crew);
   registerScan(app,db);
+  registerSecondOpinion(app,db);
   registerTrades(app,db,crew);
   registerExits(app,db,owner);
+  registerRescue(app,owner);
   registerCrewModels(app,db,owner);
+  registerCrewDraft(app,db,owner);
   /** Report execution prerequisites and return 503 when required services are unavailable. */
   app.get('/api/ready',async(_req,reply)=>{try{const status=await runtimeHealth(db);return reply.code(status.ok?200:503).send(status);}catch{return reply.code(503).send({ok:false,checks:[{id:'database',ok:false}]});}});
   /** Report API process liveness for the container health check. */

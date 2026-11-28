@@ -7,7 +7,7 @@ import {createEncryptedWallet,decryptWallet,type WalletBackup} from './wallet-cr
 import {existingExits,exitKind,validateExitPrices,type ExitPosition,type ExitKind} from '../../../packages/core/auto-exits.js';
 import {orderResult} from '../../../packages/core/execution.js';
 
-const info=new InfoClient({transport:new HttpTransport({isTestnet:false,timeout:15000})});
+export const info=new InfoClient({transport:new HttpTransport({isTestnet:false,timeout:15000})});
 const lifetime=180*86400000,agentName='HyperHive exits';
 const key=(owner:string)=>'hyperhive.exits.agent.v1:'+owner.toLowerCase();
 const journalKey=(owner:string)=>'hyperhive.exits.orders.v1:'+owner.toLowerCase();
@@ -30,11 +30,12 @@ function journal(owner:string):TrackedExit[]{
 }
 function saveJournal(owner:string,rows:TrackedExit[]){localStorage.setItem(journalKey(owner),JSON.stringify(rows));}
 export function trackedExitCount(owner:string){return journal(owner).length;}
-async function assertOwner(owner:string,current:()=>boolean){
+export async function assertOwner(owner:string,current:()=>boolean){
  if(!current())throw Error('Wallet changed. Reopen Auto exits.');
  const wallet=await connect();if(wallet.address.toLowerCase()!==owner.toLowerCase()||!current())throw Error('Connect the wallet shown on this page.');return wallet;
 }
-async function agent(owner:Hex,password:string,current:()=>boolean){
+/** Unlock or approve the one saved exits agent; Rescue reuses it instead of asking for a new key. */
+export async function agent(owner:Hex,password:string,current:()=>boolean){
  await assertOwner(owner,current);
  let saved=readAgent(owner);
  if(!saved||saved.expiresAt<=Date.now()){
@@ -55,7 +56,7 @@ async function agent(owner:Hex,password:string,current:()=>boolean){
  await assertOwner(owner,current);return account;
 }
 /** Serialize this owner's writes across tabs, including nonce use and local journal updates. */
-function exclusive<T>(owner:string,run:()=>Promise<T>){
+export function exclusive<T>(owner:string,run:()=>Promise<T>){
  if(!navigator.locks)throw Error('Auto exits needs a browser with secure tab locking. Open an updated browser.');
  return navigator.locks.request('hyperhive-exits:'+owner.toLowerCase(),{mode:'exclusive',ifAvailable:true},lock=>{if(!lock)throw Error('Auto exits is busy in another tab. Wait for it to finish.');return run();});
 }

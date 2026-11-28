@@ -1,0 +1,62 @@
+/* Trade check mode on /scan. It reuses the scanner workbench and adds the mode tabs,
+   the trade inputs and the numbers list. Dark rules live here so the page stays self-contained. */
+.scan-modes { display:flex; gap:4px; border-bottom:1px solid #d9e3de; margin-bottom:24px; }
+.scan-modes button { min-height:44px; padding:10px 16px; margin-bottom:-1px; background:none; border:0; border-bottom:2px solid transparent; color:#575757; font:500 15px var(--site-sans); cursor:pointer; }
+.scan-modes button:hover { color:#0b684e; }
+.scan-modes button[aria-selected=true] { color:#0b684e; border-bottom-color:#0b684e; }
+.scan-page .check-label { display:block; font-size:13px; margin:18px 0 8px; }
+.scan-page .check-label span { color:#575757; }
+.scan-page .check-label--split { display:flex; justify-content:space-between; align-items:baseline; }
+.scan-page .check-label--split span { color:inherit; }
+.scan-page .check-label--split strong { font-size:18px; font-weight:500; color:#0b684e; }
+.check-sides { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.check-sides button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:52px; padding:8px 12px; border:1px solid #d7e2dc; background:#fff; color:#0b684e; font:500 15px var(--site-sans); text-align:left; cursor:pointer; }
+.check-sides button span { color:#575757; font-size:12px; font-weight:400; }
+.check-sides button[aria-pressed=true] { background:#e1f8ed; border-color:#0b684e; }
+.scan-picker input.check-range { min-height:44px; padding:0; margin:0; border:0; background:transparent; accent-color:#096c55; cursor:pointer; }
+.scan-page .check-range-ends { display:flex; justify-content:space-between; color:#575757; font-size:12px; margin:-6px 0 0; }
+.scan-picker input[aria-invalid=true] { border-color:#a12f27; }
+.scan-page .check-field-error { margin:0 0 8px; color:#7a2a23; font-size:13px; line-height:1.5; }
+.scan-page .check-hint-tight { margin-top:0; }
+.scan-page .check-says { margin-top:24px; color:#575757; font-size:14px; }
+.scan-result.check-result h2,.document-shell .scan-result.check-result h2 { font-size:56px; margin:4px 0 24px; }
+.scan-result.check-result--pass h2,.document-shell .scan-result.check-result--pass h2 { color:#111; }
+.check-numbers { list-style:none; margin:24px 0 0; padding:0; border-top:1px solid #cfdfd5; }
+.check-numbers li { display:flex; flex-direction:column; gap:4px; padding:14px 0 14px 14px; border-bottom:1px solid #cfdfd5; border-left:3px solid #0b684e; font-size:14px; line-height:1.5; }
+.check-numbers strong { font-size:16px; font-weight:500; }
+.check-numbers span { color:#575757; }
+.check-numbers .is-warning { border-left-color:#b06d00; background:#fff9ed; }
+.check-numbers .is-warning strong { color:#6b4300; }
+.scan-page .check-trade-note { margin:8px 0 0; }
+.check-result .scan-trade { margin-top:4px; }
+@media(max-width:809px) {
+ .scan-modes { margin-bottom:16px; }
+ .scan-modes button { flex:1; padding:10px 8px; font-size:14px; }
+ .scan-result.check-result h2,.document-shell .scan-result.check-result h2 { font-size:40px; }
+}
+
+html[data-theme=dark] .scan-modes { border-color: var(--sd-line); }
+html[data-theme=dark] .scan-modes button { color: var(--sd-muted); }
+html[data-theme=dark] .scan-modes button:hover,
+html[data-theme=dark] .scan-modes button[aria-selected=true] { color: var(--sd-mint); }
+html[data-theme=dark] .scan-modes button[aria-selected=true] { border-bottom-color: var(--sd-mint); }
+html[data-theme=dark] .scan-page .check-label span,
+html[data-theme=dark] .check-sides button span,
+html[data-theme=dark] .scan-page .check-range-ends,
+html[data-theme=dark] .scan-page .check-says,
+html[data-theme=dark] .check-numbers span { color: var(--sd-muted); }
+html[data-theme=dark] .scan-page .check-label--split span { color: inherit; }
+html[data-theme=dark] .scan-page .check-label--split strong { color: var(--sd-mint); }
+html[data-theme=dark] .check-sides button { background: var(--sd-card); border-color: var(--sd-line); color: var(--sd-text); }
+html[data-theme=dark] .check-sides button:hover { background: var(--sd-hover); color: var(--sd-mint); border-color: var(--sd-mint); }
+html[data-theme=dark] .check-sides button[aria-pressed=true] { background: #204333; color: var(--sd-mint); border-color: var(--sd-mint); }
+html[data-theme=dark] .scan-picker input.check-range { background: transparent; accent-color: var(--sd-mint); }
+html[data-theme=dark] .scan-picker input[aria-invalid=true] { border-color: var(--sd-danger); }
+html[data-theme=dark] .scan-page .check-field-error { color: var(--sd-danger); }
+html[data-theme=dark] .scan-result.check-result--pass h2,
+html[data-theme=dark] .document-shell .scan-result.check-result--pass h2 { color: var(--sd-ink); }
+html[data-theme=dark] .check-numbers,
+html[data-theme=dark] .check-numbers li { border-color: var(--sd-line); }
+html[data-theme=dark] .check-numbers li { border-left-color: var(--sd-success); }
+html[data-theme=dark] .check-numbers .is-warning { border-left-color: var(--sd-warning); background: var(--sd-warning-bg); }
+html[data-theme=dark] .check-numbers .is-warning strong { color: var(--sd-warning); }

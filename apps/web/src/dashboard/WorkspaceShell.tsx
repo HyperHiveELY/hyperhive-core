@@ -4,6 +4,7 @@ import {ArrowUpRight as UiExternal} from '../ui/ProductIcons.js';
 import {destinationGroup} from './navigation.js';
 import {TokenCa} from '../TokenCa.js';
 import {ThemeToggle} from '../ThemeToggle.js';
+import {QuickScanSlot} from '../quick-scan/QuickScanSlot.js';
 import './hive-drop.css';
 import React,{useEffect,useRef,useState} from 'react';
 import {BrandMark,UserRound,ArrowUpRight,ChevronDown,Command,Globe,Menu,Search,X,Plus,CandlestickChart,Wallet,Layers,ShieldCheck,FileText,Activity,Settings,House,Sparkles,Pause,Play,ArrowUpFromLine,LockKeyhole,RefreshCw,Ban,Crosshair,Coins} from '../ui/ProductIcons.js';
@@ -30,7 +31,7 @@ export function WorkspaceShell(p:Props){
  useEffect(()=>{if(command)document.getElementById('command-'+highlight)?.scrollIntoView({block:'nearest'});},[highlight,command]);
  const choose=(index:number)=>{const c=commands[index];if(c){setCommand(false);c.run();}};
  const group=destinationGroup(p.view);
- const sections=group==='activity'?[['activity','All activity'],['cards','Decisions'],['records','Trade records']]:group==='wallet'?[['wallet','Trading funds'],['tokens','AI Tokens']]:[];
+ const sections=group==='activity'?[['activity','All activity'],['cards','Decisions'],['records','Trade records']]:group==='wallet'?[['wallet','Trading funds'],['tokens','AI Tokens']]:group==='exits'?[['exits','Auto exits'],['rescue','Rescue']]:[];
  return <div className={'shell site-workspace'+(p.preview?' design-review-shell':'')}>
   <header className="site-header">
    <a className="site-brand" href="/dashboard" onClick={e=>{e.preventDefault();navigate('overview');}} aria-label={uiText("HyperHive home")}><BrandMark/><span>HyperHive</span></a>
@@ -38,7 +39,7 @@ export function WorkspaceShell(p:Props){
    <div className="site-utilities"><button ref={search} className="icon-button" onClick={()=>setCommand(true)} aria-label={uiText("Search HyperHive")} data-global-search="true"><Search size={18}/></button><LanguagePicker className="workspace-language"/><ThemeToggle/><TokenCa tone="dark"/><span className="site-network"><i className={'dot '+(!p.connected?'offline':'')}/>{p.preview?uiText("Preview"):'Hyperliquid'}</span><button className="wallet-button" aria-label={p.owner?uiText("Manage connected wallet"):uiText("Connect wallet")} onClick={p.onWallet} disabled={p.busy}><Wallet size={16}/><span>{p.owner?p.owner.slice(0,6)+'…'+p.owner.slice(-4):<><span className="wallet-label-full">{uiText("Connect wallet")}</span><span className="wallet-label-short">{uiText("Connect")}</span></>}</span></button><div className="profile-control" ref={profileRoot}><button ref={profileButton} className="profile-button" aria-label={uiText("Account profile")} aria-expanded={profile} aria-controls="account-profile" onClick={()=>setProfile(v=>!v)}><UserRound size={19}/></button>{profile&&<div className="profile-popover" id="account-profile"><div className="profile-mobile-contract"><TokenCa tone="dark"/></div><LanguagePicker className="profile-language"/><div className="profile-identity"><UserRound size={22}/><span>{p.owner?uiText("Your account"):uiText("Welcome to HyperHive")}<small>{p.owner?p.owner.slice(0,8)+'…'+p.owner.slice(-6):uiText("Connect a wallet to begin")}</small></span></div><button disabled={p.busy} onClick={()=>{setProfile(false);p.onWallet();}}><Wallet size={16}/>{p.owner?uiText("Manage wallet"):uiText("Connect wallet")}</button><button onClick={()=>{setProfile(false);navigate('tokens');}}><Coins size={16}/>{uiText("AI Tokens")}{dropDot}</button><button onClick={()=>{setProfile(false);navigate('setup');}}><Settings size={16}/>{uiText("Settings")}</button><button onClick={()=>{setProfile(false);setCommand(true);}}><Search size={16}/>{uiText("Search")}<kbd>{uiText("⌘ K")}</kbd></button></div>}</div></div>
   </header>
   <main className="site-main">
-   {!!sections.length&&<nav className="destination-tabs" aria-label={group==='wallet'?uiText("Wallet sections"):uiText("Activity sections")}>{sections.map(([id,label])=><button key={id} aria-current={p.view===id||p.view==='plans'&&id==='tokens'?'page':undefined} onClick={()=>navigate(id)}>{uiText(label)}{id==='tokens'&&dropDot}</button>)}</nav>}
+   {!!sections.length&&<nav className="destination-tabs" aria-label={group==='wallet'?uiText("Wallet sections"):group==='exits'?uiText("Exit sections"):uiText("Activity sections")}>{sections.map(([id,label])=><button key={id} aria-current={p.view===id||p.view==='plans'&&id==='tokens'?'page':undefined} onClick={()=>navigate(id)}>{uiText(label)}{id==='tokens'&&dropDot}</button>)}</nav>}
    {p.children}
    <footer className="site-footer"><span><i className={'dot '+(!p.connected?'offline':'')}/>{p.preview?uiText("Sample data"):p.connected?(p.local?uiText("Local connection · Mainnet"):uiText("Mainnet connected")):uiText("Reconnecting")}</span><div><a href="/docs">{uiText("Docs ")}<UiExternal size={13} className="hh-inline-icon"/></a><a href="/">{uiText("Website ")}<UiExternal size={13} className="hh-inline-icon"/></a></div></footer>
   </main>
@@ -54,5 +55,6 @@ export function WorkspaceShell(p:Props){
     <div className="command-footer"><span><kbd>↑ ↓</kbd>{uiText(" Navigate")}</span><span><kbd>↵</kbd>{uiText(" Open")}</span><span>{uiText("Trading actions require confirmation")}</span></div>
    </div>
   </div>}
+  {!p.preview&&<QuickScanSlot place="workspace"/>}
  </div>;
 }

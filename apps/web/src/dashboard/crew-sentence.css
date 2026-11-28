@@ -1,0 +1,21 @@
+.crew-sentence textarea{display:block;min-height:136px;resize:vertical;font-size:17px;line-height:1.5;padding:14px 16px;overflow-wrap:anywhere}
+.crew-sentence textarea:focus{border-color:#70c08d}
+.crew-sentence textarea::placeholder{color:var(--muted)}
+.crew-sentence .crew-sentence-hint{display:block;margin-top:8px}
+.crew-sentence-examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.crew-sentence-examples button{min-height:36px;max-width:100%;padding:8px 13px;border-radius:999px;font-size:13px;line-height:1.35;text-align:left;white-space:normal;justify-content:flex-start;overflow-wrap:anywhere}
+.crew-sentence-status{min-height:20px;margin:14px 0 0;font-size:13px;color:var(--muted)}
+.crew-builder .crew-sentence-manual,.crew-builder .crew-sentence-restart{min-height:40px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.crew-builder .crew-sentence-restart{align-self:flex-start;min-height:32px;font-size:12px}
+.crew-draft-notes{margin-top:18px;padding:14px 16px;border:1px solid var(--border);border-radius:10px}
+.crew-draft-notes h3{margin:0 0 8px;font-size:13px}
+.crew-draft-notes ul{margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--muted)}
+.crew-draft-notes li+li{margin-top:4px}
+.crew-draft-notes p{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;color:var(--muted)}
+.crew-draft-notes p svg{color:var(--green);flex-shrink:0}
+.crew-draft-review .review-line>b{overflow-wrap:anywhere;min-width:0}
+.crew-draft-review .crew-draft-next{display:block;margin-top:14px}
+@media(max-width:760px){.crew-sentence textarea{min-height:120px;font-size:16px}.crew-sentence .builder-footer,.crew-draft-review .builder-footer{flex-wrap:wrap}}
+/* Colors come from theme variables, so only the global light button and focus rules need answering here. */
+html[data-theme=light] .crew-sentence textarea:focus{border-color:var(--wl-green)}
+html[data-theme=light] .crew-builder .crew-sentence-manual,html[data-theme=light] .crew-builder .crew-sentence-restart{background:none}

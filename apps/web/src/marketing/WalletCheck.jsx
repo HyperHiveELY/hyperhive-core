@@ -16,9 +16,11 @@ function Position({position:p}){
       <div className={`wallet-check__bar wallet-check__bar--${tone}`} aria-hidden="true"><span style={{width:`${distance===null?0:Math.min(100,Math.max(2,distance))}%`}}/></div>
       <small>{distance===null?uiText("Hyperliquid has no liquidation price for this position."):(uiText("Estimated liquidation at ") + String(money(p.liquidationPx)) + uiText(" · Current price ") + String(money(p.mark)) + "")}</small>
     </div>
+    <a className="wallet-check__connected" style={{fontSize:13,marginTop:4}} href={`/scan?${new URLSearchParams({mode:'check',m:p.coin,side:p.side.toLowerCase(),...(p.leverage>=1?{lev:String(Math.round(p.leverage))}:{})})}`}>{uiText("Ask the Skeptic")} <span aria-hidden="true">→</span></a>
     <div className="wallet-check__badges"><span className={p.hasStop?'is-set':'is-missing'}>{p.hasStop?uiText("Stop set"):uiText("No stop")}</span><span className={p.hasTakeProfit?'is-set':'is-missing'}>{p.hasTakeProfit?uiText("Take-profit set"):uiText("No take-profit")}</span></div>
     <dl className="wallet-check__position-stats"><div><dt>{uiText("Leverage")}</dt><dd>{leverage(p.leverage)}</dd></div><div><dt>{uiText("Open profit / loss")}</dt><dd className={p.unrealizedPnl<0?'wallet-check__negative':''}>{money(p.unrealizedPnl)}</dd></div><div><dt>{uiText("Funding paid · 7 days")}</dt><dd>{money(p.funding7d)}</dd></div></dl>
     {!p.hasStop&&<a className="wallet-check__fix" href={`/dashboard?exits=${encodeURIComponent(p.coin)}`}>{uiText("Fix it: add a stop and take-profit ")}<span aria-hidden="true">→</span></a>}
+    {(tone==='risk'||tone==='attention')&&<a className="wallet-check__fix" href={`/dashboard?rescue=${encodeURIComponent(p.coin)}`}>{uiText("Rescue it ")}<span aria-hidden="true">→</span></a>}
   </article>;
 }
 
