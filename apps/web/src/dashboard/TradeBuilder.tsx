@@ -32,15 +32,31 @@ export function TradeBuilder(p:Props){
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.showModal();const url=new URL(location.href);for(const key of ['trade','side','stop'])url.searchParams.delete(key);history.replaceState(history.state,'',url.pathname+url.search+url.hash);return()=>previous?.focus();},[]);
  useEffect(()=>{saveTradeIntent({crewId,market,side,stop,horizonH:horizon});},[crewId,market,side,stop,horizon]);
  useEffect(()=>{
-  setPreview(null);setError('');if(!p.owner||!crew||!crew.policy.markets.includes(market)||sent)return;
+  if(busy||sent||request.current)return;
+  setPreview(null);setError('');if(!p.owner||!crew||!crew.policy.markets.includes(market))return;
   if(stop!==''&&(!Number.isFinite(Number(stop))||Number(stop)<=0)){setError('Enter a price above zero');return;}
-  let cancelled=false;setLoading(true);
-  const update=async()=>{try{
-   const result:Preview=await p.api(`/crews/${crew.id}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{})})}`);
-   if(cancelled)return;setPreview(result);setError('');if(!stop&&Number.isFinite(result.suggestedStop)&&result.suggestedStop>0)setStop(String(Number(result.suggestedStop.toPrecision(8))));
-  }catch(e){if(!cancelled){setPreview(null);setError((e as Error).message);}}finally{if(!cancelled)setLoading(false);}};
-  const timer=setTimeout(update,250),interval=setInterval(update,6000);return()=>{cancelled=true;clearTimeout(timer);clearInterval(interval);};
- },[p.api,p.owner,crew,market,side,stop,sent?.id,retry]);
+  let cancelled=false,timer:ReturnType<typeof setTimeout>,delay=6000;
+  setLoading(true);
+  const update=async()=>{
+   if(!document.hidden){
+    try{
+     const result:Preview=await p.api(`/crews/${crew.id}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{})})}`);
+     if(cancelled)return;
+     const limited=/\b429\b/.test(result.reason??'');
+     delay=limited?Math.min(delay*2,60000):6000;
+     setPreview(result);setError('');
+     if(!stop&&result.ok&&Number.isFinite(result.suggestedStop)&&result.suggestedStop>0)setStop(String(Number(result.suggestedStop.toPrecision(8))));
+    }catch(e){
+     if(cancelled)return;
+     const err=e as Error&{status?:number};
+     delay=err.status===429||/\b429\b/.test(err.message)?Math.min(delay*2,60000):6000;
+     setPreview(null);setError(err.message);
+    }finally{if(!cancelled)setLoading(false);}
+   }
+   if(!cancelled)timer=setTimeout(update,delay);
+  };
+  timer=setTimeout(update,250);return()=>{cancelled=true;clearTimeout(timer);};
+ },[p.api,p.owner,crew,market,side,stop,sent?.id,retry,busy]);
  useEffect(()=>{
   if(!sent||!['AWAITING_ATTESTATION','READY','SENDING'].includes(sent.status))return;let cancelled=false;
   const update=async()=>{try{const result:Status=await p.api(`/crews/${crewId}/trades/${sent.id}`);if(!cancelled){setSent(current=>({...current,...result}));setError('');}}catch(e){if(!cancelled)setError('Status is unavailable. '+(e as Error).message);}};

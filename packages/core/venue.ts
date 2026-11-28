@@ -23,16 +23,30 @@ export async function snapshot(market:string):Promise<Snapshot>{
 async function loadSnapshot(market:string):Promise<Snapshot>{
   // Falling out of the entry universe must never disable exits for an existing position.
   const all=await universe();const m=all.find(x=>x.name===market);if(!m)throw Error('Market unavailable');
-  const now=Date.now();
-  const [hours,minutes,mids]=await Promise.all([
+  const [history,mids]=await Promise.all([marketHistory(market),info.allMids()]);
+  return {market,asset:m.asset,mark:Number(mids[market]),...history,oiUsd:Number(m.openInterest)*Number(m.markPx),funding:Number(m.funding),szDecimals:m.szDecimals,maxLeverage:m.maxLeverage,timestamp:Date.now()};
+}
+
+type History=Pick<Snapshot,'closes'|'atr'|'rv'>;
+const histories=new Map<string,{minute:number;value:Promise<History>}>();
+// Closed candles cannot change within the current minute. Keep order books, marks and account checks live.
+async function marketHistory(market:string):Promise<History>{
+  const now=Date.now(),minute=Math.floor(now/60000),cached=histories.get(market);
+  if(cached?.minute===minute)return cached.value;
+  const value=loadHistory(market,now);
+  histories.set(market,{minute,value});
+  try{return await value;}catch(e){if(histories.get(market)?.value===value)histories.delete(market);throw e;}
+}
+async function loadHistory(market:string,now:number):Promise<History>{
+  const [hours,minutes]=await Promise.all([
     info.candleSnapshot({coin:market,interval:'1h',startTime:now-80*3600000,endTime:now}),
-    info.candleSnapshot({coin:market,interval:'1m',startTime:now-24*3600000,endTime:now}),info.allMids(),
+    info.candleSnapshot({coin:market,interval:'1m',startTime:now-24*3600000,endTime:now}),
   ]);
   const candles:Candle[]=hours.filter(c=>c.T<=now).sort((a,b)=>a.t-b.t).map(c=>({time:c.t/1000,open:+c.o,high:+c.h,low:+c.l,close:+c.c,volume:+c.v}));
   const closes=minutes.filter(c=>c.T<=now).sort((a,b)=>a.t-b.t).map(c=>+c.c);
   if(closes.length<60||candles.length<30)throw Error('Insufficient market history');
   let variance=0;for(let i=1;i<closes.length;i++)variance=.97*variance+.03*Math.log(closes[i]/closes[i-1])**2;
-  return {market,asset:m.asset,mark:Number(mids[market]),atr:atr(candles).at(-1)!,rv:Math.sqrt(variance*365*24*60),oiUsd:Number(m.openInterest)*Number(m.markPx),funding:Number(m.funding),szDecimals:m.szDecimals,maxLeverage:m.maxLeverage,timestamp:Date.now(),closes:candles.map(c=>c.close)};
+  return {atr:atr(candles).at(-1)!,rv:Math.sqrt(variance*365*24*60),closes:candles.map(c=>c.close)};
 }
 /** Read public margin and position state for the specified HyperCore account. */
 export async function accountState(user:`0x${string}`){return info.clearinghouseState({user});}
