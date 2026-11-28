@@ -33,7 +33,7 @@ const recordStates = [
 ];
 const authority = [
   ['Crew account key', 'Your browser', 'Withdraw, transfer, approve or revoke the trading key, sign the policy'],
-  ['Trading key', 'The Executor (hosted enclave or your own computer)', 'Orders, changes, cancels, TWAPs and isolated leverage only'],
+  ['Trading key', 'The Executor (hosted enclave or your own computer)', 'Orders, changes, cancels and leverage only'],
   ['HyperHive operator', 'The studio', 'Runs the AI, the database and the Auditors at launch. Holds no key that can move your funds'],
 ];
 
@@ -115,7 +115,7 @@ export const docsPage = {
       {id: 'tokens', title: 'Tokens and AI usage', blocks: [
         ['p', '1 USDC buys 1,000 Tokens. Tokens are shared across your crews and charged at current model rates plus the service markup shown in your dashboard. There is no monthly plan.'],
         ['p', 'Tokens are bought with USDC on Elysium from your built-in wallet. You can also bridge from Robinhood Chain in the workspace, then confirm the purchase separately. Tokens are separate from your trading funds and from $HIVE.'],
-        ['p', 'Hold at least 100,000 $HIVE to claim 5,000 free Tokens each week in Workspace → Tokens. Connect the wallet holding $HIVE and click Claim. Your live balance is checked, and each wallet can claim once per week. Drops reset Monday at 00:00 UTC, with 500,000 Tokens available across all wallets each week. Holders also pay a 0.02% HyperHive fee instead of 0.03% on every fill. Current amounts and availability appear in Tokens.'],
+        ['p', 'Hold at least 100,000 $HIVE in one wallet for 7 days to claim 5,000 free Tokens each week in Workspace → Tokens. Connect that wallet and click Claim. The balance is checked at 00:00 and 12:00 UTC every day over the past 7 days, and the lowest reading counts, so moving the same $HIVE between wallets cannot claim twice. Each wallet can claim once per week. Drops reset Monday at 00:00 UTC, with 500,000 Tokens available across all wallets each week. Holders also pay a 0.02% HyperHive fee instead of 0.03% on every fill. Current amounts and availability appear in Tokens.'],
         ['p', 'If a crew runs out of Tokens it stops looking for new trades. Exits never need the AI and keep running.'],
       ]},
       {id: 'fees', title: 'Fees', blocks: [
@@ -181,7 +181,7 @@ export const whitepaper = {
     {id: 'principles', title: 'Design principles', blocks: [
       ['list', [
         'AI proposes, code decides. Model output is schema-checked data. It never sets size or leverage and never signs.',
-        'One key, one job. The trading key can only trade. Withdrawals stay with the account owner.',
+        'One key, one job. Hyperliquid stops the trading key from withdrawing or sending funds elsewhere, and HyperHive’s signer only uses it to trade. Withdrawals stay with the account owner.',
         'Exits never depend on AI. Stops and take-profits rest on the exchange and are managed by code.',
         'Every fill is accounted for. A fill without a slip is visible to anyone.',
         'Records are not ranked. They are listed by age, so luck is not promoted as skill.',
@@ -214,7 +214,7 @@ export const whitepaper = {
     {id: 'custody', title: 'Custody and authority', blocks: [
       ['p', 'Each crew trades from a fresh Hyperliquid account created in the user’s browser. Its key never leaves the browser. The user approves the Executor’s trading key once, as a named agent, for at most 180 days, together with a builder fee cap of 0.05%.'],
       ['table', ['Key', 'Held by', 'Can do'], authority],
-      ['p', 'The signer’s allowlist accepts orders, changes, cancels, TWAPs and isolated leverage, and refuses withdrawals, transfers, vault moves and approvals. If a trading key were ever stolen, the exposure is limited to the crew account balance, which is why the funding screen asks users to fund only what they want traded.'],
+      ['p', 'Two rules limit the trading key. Hyperliquid’s rule: an agent key cannot withdraw or send funds to another address. HyperHive’s rule: the signer only uses it for orders, changes, cancels and leverage, and refuses transfers, vault moves and approvals. A stolen key could still lose the crew account balance by trading, which is why the funding screen asks users to fund only what they want traded.'],
     ]},
     {id: 'slips', title: 'Signed slips', blocks: [
       ['p', 'Every order is preceded by a slip, an EIP-712 typed record signed by the Executor. It binds:'],

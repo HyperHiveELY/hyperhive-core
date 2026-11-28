@@ -10,7 +10,7 @@ import {createServer} from '../apps/api/server.js';
 
 const state=vi.hoisted(()=>({balance:100000n*10n**18n,chain:99901,fail:false,reads:0,addresses:[] as string[]}));
 vi.mock('../packages/core/secrets.js',async original=>({...await original<typeof import('../packages/core/secrets.js')>(),secrets:async()=>({}),saveIntegrationSecrets:async()=>{}}));
-vi.mock('viem',async original=>({...await original<typeof import('viem')>(),createPublicClient:()=>({getChainId:async()=>state.chain,readContract:async({functionName,address}:any)=>{state.addresses.push(address);if(state.fail)throw Error('RPC unavailable');if(functionName==='balanceOf'){state.reads++;return state.balance;}return functionName==='decimals'?18:'HIVE';}})}));
+vi.mock('viem',async original=>({...await original<typeof import('viem')>(),createPublicClient:()=>({getChainId:async()=>state.chain,getBlock:async(a?:{blockNumber?:bigint})=>{if(state.fail)throw Error('RPC unavailable');const n=a?.blockNumber??BigInt(Math.floor(Date.now()/1000));return {number:n,timestamp:n};},getCode:async()=>'0x60',readContract:async({functionName,address,blockNumber}:any)=>{state.addresses.push(address);if(state.fail)throw Error('RPC unavailable');if(functionName==='balanceOf'){if(blockNumber===undefined)state.reads++;return state.balance;}return functionName==='decimals'?18:'HIVE';}})}));
 const owner='0x'+'ab'.repeat(20),other='0x'+'cd'.repeat(20),token='0x'+'11'.repeat(20),headers={origin:config.PUBLIC_ORIGIN},session='sample-session';
 const defaults={credits:config.HIVE_WEEKLY_CREDITS,budget:config.HIVE_WEEKLY_CREDIT_BUDGET,token:config.TOKEN_CA};
 let db:Database;

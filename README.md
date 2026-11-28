@@ -80,7 +80,7 @@ Inside the [workspace](https://hyperhive.tech/dashboard) you also get the **trad
 |:-:|---|---|
 | 🟢 | Website, AI scanner, wallet check, auto exits, $HIVE drop | Live |
 | 🟢 | Hosted signer | Running on Phala (Intel TDX) |
-| 🟡 | Trade builder | Paper trades live; live orders wait for the next signer update |
+| 🟡 | Trade builder | Works with virtual funds now; live orders wait for the next signer update |
 | 🟢 | Hourly slip roots | Anchored on Elysium every hour since 27 Nov 21:00 UTC |
 | 🟡 | Crews | Studio validation. No live crew trade published yet |
 | ⚪ | Auditor | Not yet wired |
@@ -90,11 +90,11 @@ Inside the [workspace](https://hyperhive.tech/dashboard) you also get the **trad
 
 ## How a crew works
 
-A crew is five roles trading Hyperliquid perps from a fresh account **you own**. The AI can only fill in a trade card. Plain code decides the size. The signer is the only part that can place an order, and it can only trade.
+A crew is five roles trading Hyperliquid perps from a fresh account **you own**. The AI can only fill in a trade card. Plain code decides the size. The signer is the only part that can place an order. Hyperliquid stops its key from withdrawing or sending funds elsewhere, and HyperHive’s code limits it further to orders, changes, cancels and leverage.
 
 ```mermaid
 flowchart LR
-  S["Scouts<br/><sub>3 or 5 AI models</sub>"] -->|trade card| K["Skeptic<br/><sub>different model family</sub>"]
+  S["Scouts<br/><sub>3 or 5 lenses</sub>"] -->|trade card| K["Skeptic<br/><sub>different model family</sub>"]
   K -->|pass| Z["Sizer<br/><sub>plain code</sub>"]
   K -.->|kill| X((no trade))
   Z -->|size, stop, take-profit| E["Executor<br/><sub>sealed signer</sub>"]
@@ -104,7 +104,7 @@ flowchart LR
 
 | | Role | What it is | Can | Cannot |
 |---|---|---|---|---|
-| 1 | **Scouts** | 3 or 5 AI models, one angle each | Write a trade card | Set size or leverage, place an order |
+| 1 | **Scouts** | 3 or 5 lenses (trend, crowding, levels; Pro adds pullbacks and sudden moves), each read by an AI model | Write a trade card | Set size or leverage, place an order |
 | 2 | **Skeptic** | AI from a different model family | Reject or pass a card | Create or rewrite a card |
 | 3 | **Sizer** | Plain code | Turn your weekly risk budget and volatility into size, leverage, stop and take-profit | Exceed the signed budget or market limits |
 | 4 | **Executor** | Signer running measured code | Place, change and cancel orders; run exits | Withdraw, transfer, move to vaults or approve |
