@@ -1,3 +1,4 @@
+import {minimumTransfer} from './dashboard/funding-plan.js';
 import {uiText} from "./i18n/language.js";
 import {ModelPicker} from './dashboard/ModelPicker.js';
 import {X as UiClose,ArrowRight as UiArrow} from './ui/ProductIcons.js';
@@ -10,9 +11,9 @@ import {AccessPage} from './dashboard/AccessPage.js';
 import React,{useEffect,useState,useRef} from 'react';
 import {createPublicClient,http,parseAbi,type Hex} from 'viem';
 import type {PrivateKeyAccount} from 'viem/accounts';
-import {Policy,policyMessage,controlMessage,hash,subscriptionKey} from '../../../packages/core/domain.js';
+import {type Crew,Policy,policyMessage,controlMessage,hash,subscriptionKey} from '../../../packages/core/domain.js';
 import {formatUsd} from '../../../packages/eko/format.js';
-import {connect,newAccount,restoreAccount,exchange,download,evmWallet,emergencyClose} from './wallet.js';
+import {connect,newAccount,restoreAccount,exchange,download,chainWallet,evmWallet,emergencyClose} from './wallet.js';
 import {agentName} from '../../../packages/core/agent-name.js';
 import {OwnerWallet} from './OwnerWallet.js';
 import {Dashboard,ActivityPage,WalletPage} from './dashboard/Dashboard.js';
@@ -84,6 +85,18 @@ export default function App(){
   document.addEventListener('keydown',close);return()=>{document.removeEventListener('keydown',close);previous?.focus();};
  },[modal]);
  function changeDialogField<K extends keyof DialogFields>(field:K,value:DialogFields[K]){const setters={name:setName,budget:setBudget,cap:setCap,chosen:setChosen,plan:setPlan,password:setPassword,amount:setAmount,key:setKey,accepted:setAccepted,backup:setBackup};(setters[field] as (v:DialogFields[K])=>void)(value);}
+ async function sendToCrew(crew:Crew,transfer:string,minimum=false){
+  const {address,client}=await connect();
+  if(crew.id!==selectedRef.current||address.toLowerCase()!==owner.toLowerCase()||crew.owner.toLowerCase()!==address.toLowerCase())throw Error('Connect the owner wallet');
+  const signer=client.account?.type==='json-rpc'?await chainWallet(42161):client;
+  if(signer.account?.address.toLowerCase()!==address.toLowerCase())throw Error('Wallet account changed. Reconnect before signing.');
+  await navigator.locks.request('hyperhive.fund.'+crew.account.toLowerCase(),async()=>{
+   if(minimum)minimumTransfer(await api('/crews/'+crew.id+'/funding'),crew,transfer);
+   if(selectedRef.current!==crew.id)throw Error('The funding account changed. Reopen the crew to continue.');
+   await exchange(signer).usdSend({destination:crew.account,amount:transfer});
+  });
+  setNotice('Transfer submitted to Hyperliquid.');
+ }
  async function submitDialog(){
   if(modal==='create'){await createCrew();return;}
   if(modal==='pause')await control('pause');
@@ -94,21 +107,23 @@ export default function App(){
   else if(modal==='close')await control('close');
   else if(modal==='key'){await api('/setup/ai',{key});setKey('');setNotice('AI service key saved privately. Choose your models in Settings.');}
   else if(modal==='restore')await unlockCrew();
-  else if(modal==='fund'||modal==='withdraw'){if(modal==='fund'){const {address,client}=await connect();if(address.toLowerCase()!==owner.toLowerCase())throw Error('Connect the owner wallet');await exchange(client).usdSend({destination:detail.crew.account,amount});}else await exchange(needWallet()).withdraw3({destination:owner as Hex,amount});setAmount('');setNotice('Transfer submitted to Hyperliquid.');}
+  else if(modal==='fund'){await sendToCrew(detail.crew,amount);setAmount('');}
+  else if(modal==='withdraw'){await exchange(needWallet()).withdraw3({destination:owner as Hex,amount});setAmount('');setNotice('Transfer submitted to Hyperliquid.');}
   else if(modal==='revoke'){await exchange(needWallet()).approveAgent({agentAddress:'0x0000000000000000000000000000000000000000',agentName:agentName(selected)});setNotice('Agent revocation submitted.');}
   setModal('');
  }
  function createBot(preset?:{name:string;markets:string[]}){setName(preset?.name??'My crew');setChosen(preset?.markets??['HYPE']);setAccepted(false);setPassword('');setModal(owner?'create':'owner');}
  function openBot(id:string){setCrewTab('overview');selectedRef.current=id;setSelected(id);setView('crew');}
  function closeDialog(){if(busy)return;setModal('');setKey('');setPassword('');setBackup(null);setAmount('');}
- async function openAction(action:string,id:string,fundingAmount?:string){
+ async function openAction(action:string,id:string){
   if(busy)return;
+  if(action==='owner'){setModal('owner');return;}
   if(action==='models'){selectedRef.current=id;setSelected(id);setView('models');return;}
   if(action==='pay'){setView('tokens');return;}
   if(['account','positions','decision','activity'].includes(action)){setCrewTab(action==='account'?'account':action==='activity'?'activity':'overview');selectedRef.current=id;setSelected(id);setView(action==='positions'?'trading':'crew');return;}
   const allowed=['start','pause','fund','withdraw','restore','approve','renew','revoke','close','pay'];if(!allowed.includes(action))return;
   setBusy(true);setError('');
-  try{const d=await api('/crews/'+id);selectedRef.current=id;setSelected(id);setDetail(d);setPassword('');setBackup(null);setAmount(action==='fund'?fundingAmount??'':'');
+  try{const d=await api('/crews/'+id);selectedRef.current=id;setSelected(id);setDetail(d);setPassword('');setBackup(null);setAmount('');
    if(action==='renew'){setName(d.crew.policy.name);setBudget(String(d.crew.policy.weeklyBudget));setCap(String(d.crew.policy.maxAccountValue));setChosen([...d.crew.policy.markets]);setPlan(d.crew.policy.plan);}
    setModal(action);
   }catch(e){setError((e as Error).message.slice(0,300));}finally{setBusy(false);}
@@ -134,7 +149,7 @@ export default function App(){
  {view==='exits'&&<AutoExits key={owner} owner={owner} coins={exitCoins} api={api} onWallet={()=>setModal('owner')} onBusy={setBusy} onActivity={()=>refresh().catch(e=>setError(e.message))}/>}
  {view==='activity'&&<ActivityPage data={dashboard} onOpen={openBot} onCreate={()=>createBot()} onTrading={()=>setView('trading')}/>}
  {view==='wallet'&&<WalletPage owner={owner} data={dashboard} onManage={()=>setModal('owner')} onOpen={id=>openAction('account',id)} onCreate={()=>createBot()}/>}
- {view==='crew'&&<CrewDetail api={api} onFund={value=>openAction('fund',selected,value)} onNavigate={setView} onRefresh={()=>run(refresh)} summary={dashboard?.bots.find(b=>b.crew.id===selected)} detail={detail} crews={crews} selected={selected} cfg={cfg} busy={busy} unlocked={!!crewWallet&&crewWallet.address.toLowerCase()===detail?.crew.account} onSelect={setSelected} onBack={()=>setView('bots')} onCreate={()=>createBot()} onModal={action=>openAction(action,selected)} onPause={()=>openAction('pause',selected)} onRenew={()=>openAction('renew',selected)} initialTab={crewTab}/>}
+ {view==='crew'&&<CrewDetail api={api} onFund={value=>sendToCrew(detail.crew,value,true)} onNavigate={setView} onRefresh={()=>run(refresh)} summary={dashboard?.bots.find(b=>b.crew.id===selected)} detail={detail} crews={crews} selected={selected} cfg={cfg} busy={busy} unlocked={!!crewWallet&&crewWallet.address.toLowerCase()===detail?.crew.account} onSelect={setSelected} onBack={()=>setView('bots')} onCreate={()=>createBot()} onModal={action=>openAction(action,selected)} onPause={()=>openAction('pause',selected)} onRenew={()=>openAction('renew',selected)} initialTab={crewTab}/>}
  {view==='cards'&&<TradeCards onNavigate={setView} activity={dashboard?.activity??[]} crews={crews} api={api} onOpen={openBot} onCreate={()=>createBot()}/>}
  {view==='policy'&&<RiskPage crews={crews} onOpen={openBot} onCreate={()=>createBot()} onAction={openAction}/>}
  {view==='records'&&<RecordsPage initialId={recordId} crews={crews} api={api} download={download} onNavigate={setView}/>}
@@ -152,7 +167,7 @@ export default function App(){
  <footer><span>HyperHive</span><div><a href="/risks">{uiText("Risk & limits")}</a><a href="/privacy">{uiText("Privacy")}</a><a href="/docs">{uiText("Documentation")}</a></div></footer></section>
  {tradeIntent&&!modal&&!loading&&<TradeBuilder key={owner} api={api} owner={owner} crews={crews} selected={selected} intent={tradeIntent} onClose={closeTrade} onWallet={intent=>{openTrade(intent);setModal('owner');}} onCreate={intent=>{openTrade(intent);createBot(intent.market?{name:'My crew',markets:[intent.market]}:undefined);}} onSetup={intent=>{saveTradeIntent(intent);setTradeIntent(null);openBot(intent.crewId||selected);}} onCrew={openBot}/>}
  {modal&&<div className="modal-backdrop" onClick={closeDialog}><section className={'modal '+(['create','renew'].includes(modal)?'crew-form':'')} data-kind={modal} role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={e=>e.stopPropagation()}><button disabled={busy} className="modal-close" aria-label={uiText("Close dialog")} onClick={closeDialog}><UiClose size={18}/></button>
- {modal==='owner'?<OwnerWallet onBusyChange={setBusy} onReady={async()=>{await signIn();await refresh();if(tradeIntent||view==='exits')setModal('');setNotice('Wallet connected.');}} onLocked={async()=>{refreshGeneration.current++;setCrewWallet(null);await api('/auth/logout',{});setOwner('');setDetail(null);setSelected('');setCrews([]);setDashboard(null);}}/>:
+ {modal==='owner'?<OwnerWallet onBusyChange={setBusy} onReady={async()=>{await signIn();await refresh();if(tradeIntent||view==='exits'||view==='crew')setModal('');setNotice('Wallet connected.');}} onLocked={async()=>{refreshGeneration.current++;setCrewWallet(null);await api('/auth/logout',{});setOwner('');setDetail(null);setSelected('');setCrews([]);setDashboard(null);}}/>:
  <CrewDialogContent onCancel={closeDialog} kind={modal} fields={{name,budget,cap,chosen,plan,password,amount,key,accepted,backup}} change={changeDialogField} detail={detail} cfg={cfg} markets={markets} owner={owner} busy={busy} error={error} unlocked={!!crewWallet&&crewWallet.address.toLowerCase()===detail?.crew.account} onSubmit={()=>run(submitDialog)} onUnlock={()=>run(unlockCrew)} onDirectClose={()=>run(async()=>{await emergencyClose(needWallet(),selected);setModal('');setNotice('Agent revoked and account confirmed flat on Hyperliquid.');})}/>}
  {modal!=='owner'&&busy&&<p role="status">{uiText("Waiting for wallet or network…")}</p>}{modal!=='owner'&&error&&<p className="negative" role="alert">{uiText(error)}</p>}
  </section></div>}

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {fundingPlan,type FundingSnapshot} from '../apps/web/src/dashboard/funding-plan.js';
+import {fundingPlan,minimumTransfer,type FundingSnapshot} from '../apps/web/src/dashboard/funding-plan.js';
 const state:FundingSnapshot={owner:'0xowner',account:'0xcrew',available:0,equity:0,ownerActivation:true,crewActivation:true,checkedAt:1};
 describe('customer funding estimates',()=>{
  it('includes both first-use fees without counting the Token purchase twice',()=>{
@@ -24,4 +24,20 @@ describe('customer funding estimates',()=>{
 
 it('needs only trading funds and activation when AI testing is included',()=>{
  expect(fundingPlan(state,10,100,false)).toMatchObject({topUp:10,tokens:0,transfer:11,required:11,incoming:12});
+});
+
+describe('guided minimum transfer',()=>{
+ const crew={owner:state.owner,account:state.account,policy:{maxAccountValue:12.81}};
+ it('asks for only the minimum and both first-use fees, without filling the signed cap',()=>{
+  expect(minimumTransfer(state,crew)).toMatchObject({topUp:10,transfer:11,incoming:12});
+  expect(minimumTransfer({...state,equity:4,available:2,crewActivation:false,ownerActivation:false},crew)).toMatchObject({topUp:6,incoming:4});
+ });
+ it('requires a new review if the crew, fee, available balance or amount changes',()=>{
+  const funded={...state,available:11};
+  expect(minimumTransfer(funded,crew,'11').shortfall).toBe(0);
+  for(const change of [{available:10.99},{equity:1},{crewActivation:false},{owner:'0xOTHER'},{account:'0xOTHER'}]){
+   expect(()=>minimumTransfer({...funded,...change},crew,'11')).toThrow();
+  }
+  expect(()=>minimumTransfer({...funded,equity:10},crew,'0')).toThrow();
+ });
 });

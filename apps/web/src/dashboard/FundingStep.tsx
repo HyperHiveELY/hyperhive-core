@@ -1,22 +1,95 @@
-import {uiText,getLanguage} from "../i18n/language.js";
-import React,{useEffect,useState,useRef} from 'react';
-import {ArrowRight,ArrowUpRight,Copy,Check,Wallet} from '../ui/ProductIcons.js';
-import {type Api} from './ResearchPages.js';
-import {fundingPlan,type FundingSnapshot} from './funding-plan.js';
-const amount=(n:number)=>n.toLocaleString(getLanguage(),{maximumFractionDigits:6});
-export function FundingStep({api,detail,busy,onFund,onRefresh}:{api:Api;detail:any;busy:boolean;onFund:(amount:string)=>void;onRefresh:()=>void}){
- const cap=Number(detail.crew.policy.maxAccountValue);
- const [target,setTarget]=useState(String(Math.min(50,cap))),[snapshot,setSnapshot]=useState<FundingSnapshot|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[source,setSource]=useState(''),[copied,setCopied]=useState(false),[checkoutReady,setCheckoutReady]=useState<boolean|null>(null);
- const helpHeading=useRef<HTMLHeadingElement>(null);
- useEffect(()=>{if(source){helpHeading.current?.focus({preventScroll:true});helpHeading.current?.scrollIntoView({behavior:'smooth',block:'start'});}},[source]);
- const path='/crews/'+detail.crew.id+'/funding',testingExempt=detail.readiness?.aiTestingExempt===true,needsTokens=!testingExempt&&detail.readiness?.checks?.find((c:any)=>c.id==='tokens')?.ok!==true;
- useEffect(()=>{let live=true;const load=async()=>{try{const [s,pricing]=await Promise.all([api(path),api('/tokens/pricing')]);if(live){setCheckoutReady(pricing.elysiumCheckoutReady===true);setSnapshot(s);setError('');}}catch(e){if(live){setSnapshot(null);setError((e as Error).message);}}};load();const timer=setInterval(load,30000);return()=>{live=false;clearInterval(timer);};},[api,path]);
- let plan:ReturnType<typeof fundingPlan>|null=null,validation='';
- if(snapshot){try{plan=fundingPlan(snapshot,Number(target),cap,needsTokens);}catch(e){validation=(e as Error).message;}}
- async function check(review=false){if(loading)return;setLoading(true);setError('');try{const fresh:FundingSnapshot=await api(path);setSnapshot(fresh);const p=fundingPlan(fresh,Number(target),cap,needsTokens);if(review){if(fresh.available<p.required)throw Error('Add the remaining USDC to your owner wallet first.');if(p.transfer<=0){onRefresh();return;}onFund(String(p.transfer));}else onRefresh();}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
- return <div className="funding-step"><div className="funding-choice"><span className="guided-eyebrow">{uiText("Trading balance")}</span><h2>{uiText("How much should this crew use?")}</h2><p>{uiText("USDC stays in your dedicated trading account.")}</p><div className="funding-presets">{[25,50,100].filter(n=>n<=cap).map(n=><button key={n} aria-pressed={target===String(n)} onClick={()=>setTarget(String(n))}>{n} USDC</button>)}</div><details className="guided-disclosure"><summary>{uiText("Choose another amount")}</summary><label>{uiText("Target trading balance · USDC")}<input type="number" min="10" max={cap} step="1" value={target} onChange={e=>setTarget(e.target.value)}/></label></details><small>{uiText("Account limit ")}{amount(cap)}{uiText(" USDC · weekly sizing budget ")}{amount(Number(detail.crew.policy.weeklyBudget))}{uiText(" USDC. This is not a loss limit.")}</small>
- {error&&<p role="alert" className="negative">{uiText(error)}</p>}{validation&&<p role="alert" className="negative">{uiText(validation)}</p>}
- </div><div className="funding-summary" aria-live="polite"><span className="guided-eyebrow">{uiText("Your setup estimate")}</span>{plan?<><div><span>{uiText("Trading top-up")}</span><b>{amount(plan.topUp)} USDC</b></div><div><span>{testingExempt?uiText("AI usage"):uiText("AI Tokens · Elysium")+(plan.tokens===0?uiText(" · already funded"):'')}</span><b>{testingExempt?uiText("Included"):amount(plan.tokens)+' USDC'}</b></div>{plan.crewActivation>0&&<div><span>{uiText("Trading account activation")}</span><b>{uiText("1 USDC")}</b></div>}<div className="funding-total"><span>{uiText("Needed in your owner wallet")}</span><strong>{amount(plan.required)} USDC</strong></div><div><span>{uiText("Available on Hyperliquid")}</span><b>{amount(snapshot!.available)} USDC</b></div>{needsTokens&&checkoutReady===false&&<p className="caution">{uiText("HyperHive checkout is still being set up. You can prepare funds, but cannot finish activation yet.")}</p>}<small>{uiText("Trading uses HyperCore USDC. AI credits use Elysium USDC and HYPE for gas.")}</small>{plan.shortfall>0?<><p>{uiText("Add ")}{amount(plan.incoming)}{uiText(" USDC from a funded Hyperliquid account.")}{plan.ownerActivation>0?uiText(" Includes 1 USDC to activate your owner wallet."):''}</p><button className="primary" onClick={()=>setSource('new')}><Wallet size={16}/>{uiText("Add funds")}<ArrowRight size={15}/></button></>:<button className="primary" disabled={busy||loading} onClick={()=>check(true)}>{loading?uiText("Checking balance…"):uiText("Review trading transfer")}<ArrowRight size={15}/></button>}</>:<p>{error?uiText("Balance unavailable. Try again below."):uiText("Checking your Hyperliquid balance…")}</p>}<button className="inline-link" disabled={busy||loading} onClick={()=>check()}>{loading?uiText("Checking…"):uiText("Check for funds")}</button></div>
- {source&&<div className="funding-help"><div className="panel-heading"><h3 ref={helpHeading} tabIndex={-1}>{uiText("Add funds to your wallet")}</h3><button className="inline-link" onClick={()=>setSource('')}>{uiText("Close")}</button></div><div className="funding-paths">{[['new','I need USDC'],['hyperliquid','I have Hyperliquid USDC']].map(([id,label])=><button key={id} aria-pressed={source===id} onClick={()=>setSource(id)}>{uiText(label)}</button>)}</div>{source==='new'&&<><ol><li>{uiText("Buy USDC through your preferred exchange or payment provider.")}</li><li>{uiText("Open Hyperliquid, sign in with email or a browser wallet, and select ")}<b>{uiText("Deposit")}</b>{uiText(". Use the network and deposit address shown there.")}</li><li>{uiText("Once it arrives on Hyperliquid, use ")}<b>{uiText("Send")}</b>{uiText(" to transfer ")}{plan?amount(plan.incoming):uiText("the required")}{uiText(" USDC to your HyperHive owner wallet below.")}</li></ol><p>{uiText("The wallet created inside HyperHive does not connect to other websites. An email account on Hyperliquid can be used for this funding route.")}</p></>}{source==='hyperliquid'&&<p>{uiText("From your funded Hyperliquid account, send ")}{plan?amount(plan.incoming):uiText("the required")}{uiText(" USDC to this owner wallet. Use the HyperCore USDC transfer, not an Ethereum or HyperEVM withdrawal.")}</p>}<label>{uiText("HyperHive owner · HyperCore USDC")}<code>{detail.crew.owner}</code></label><div className="actions"><button onClick={async()=>{try{await navigator.clipboard.writeText(detail.crew.owner);setCopied(true);}catch{setError('Copy unavailable. Select the address to copy it.');}}}>{copied?<Check size={14}/>:<Copy size={14}/>} {copied?uiText("Address copied"):uiText("Copy address")}</button><a className="external" target="_blank" rel="noreferrer" href="https://app.hyperliquid.xyz/trade">{uiText("Open Hyperliquid")}<ArrowUpRight size={14}/></a><button disabled={loading||busy} onClick={()=>check()}>{uiText("Check for funds")}</button></div><small>{uiText("Do not send an exchange withdrawal to this address on a different network. ")}<a target="_blank" rel="noreferrer" href="https://hyperliquid.gitbook.io/hyperliquid-docs/onboarding/how-to-start-trading">{uiText("Official deposit guide ↗")}</a></small></div>}
- </div>;
+import React,{useEffect,useRef,useState} from 'react';
+import {MIN_CREW_EQUITY_USDC} from '../../../../packages/core/domain.js';
+import {getLanguage,uiText} from '../i18n/language.js';
+import {ArrowRight,ArrowUpRight,Check,Copy} from '../ui/ProductIcons.js';
+import {activeExternalWallet,ownerWalletStatus} from '../wallet.js';
+import {useResource,type Api} from './ResearchPages.js';
+import {minimumTransfer,type FundingSnapshot} from './funding-plan.js';
+
+const venue='https://app.hyperliquid.xyz/trade';
+const format=(value:number)=>value.toLocaleString(getLanguage(),{maximumFractionDigits:6})+' USDC';
+type Props={api:Api;detail:any;busy:boolean;preview:boolean;onWallet:()=>void;onFund:(amount:string)=>Promise<void>;onRefresh:()=>void};
+
+export function FundingStep({api,detail,busy,preview,onWallet,onFund,onRefresh}:Props){
+ const crew=detail.crew, path='/crews/'+crew.id+'/funding';
+ const [snapshot,setSnapshot]=useState<FundingSnapshot|null>(null);
+ const [error,setError]=useState(''),[revision,setRevision]=useState(0);
+ const [opened,setOpened]=useState(false),[copied,setCopied]=useState(false);
+ const [reviewing,setReviewing]=useState(false),[submitted,setSubmitted]=useState(false);
+ const [otherSource,setOtherSource]=useState<boolean|null>(null);
+ const mounted=useRef(true);
+ useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+ const needsTokens=!detail.readiness?.aiTestingExempt&&!detail.readiness?.checks?.find((c:any)=>c.id==='tokens')?.ok;
+ const pricing=useResource(needsTokens?'/tokens/pricing':null,api);
+ const refresh=useRef(onRefresh);
+ refresh.current=onRefresh;
+ useEffect(()=>{
+  let active=true,sequence=0,reportedFunded=false;
+  async function read(){
+   const ticket=++sequence;
+   try{
+    const fresh:FundingSnapshot=await api(path);
+    if(!active||ticket!==sequence)return;
+    const plan=minimumTransfer(fresh,crew);
+    setSnapshot(fresh);setError('');
+    if(plan.transfer===0&&!reportedFunded){reportedFunded=true;refresh.current();}
+   }catch(e){if(active&&ticket===sequence){setSnapshot(null);setError((e as Error).message);}}
+  }
+  void read();
+  const timer=setInterval(read,15000);
+  window.addEventListener('focus',read);
+  return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',read);};
+ },[api,path,crew.owner,crew.account,crew.policy.maxAccountValue,revision]);
+ const retry=()=>setRevision(n=>n+1);
+ if(!snapshot)return <div className="funding-step" role="status"><h2>{uiText(error?'Balance unavailable':'Checking your Hyperliquid balance…')}</h2>{error&&<><p>{uiText(error)}</p><button className="primary" onClick={retry}>{uiText('Try again')}</button></>}</div>;
+ const plan=minimumTransfer(snapshot,crew);
+ const external=activeExternalWallet();
+ const same=(address?:string|null)=>address?.toLowerCase()===crew.owner.toLowerCase();
+ const saved=ownerWalletStatus();
+ const builtIn=!same(external?.address)&&same(saved.address);
+ const canSign=preview||same(external?.address)||(builtIn&&saved.unlocked);
+ const deposit=plan.shortfall>0;
+ const direct=deposit&&(otherSource??(builtIn&&snapshot.available===0));
+ const recipient=direct?crew.account:crew.owner;
+ async function sign(){
+  if(!canSign||reviewing||submitted||deposit)return;
+  setReviewing(true);setError('');
+  try{
+   await onFund(String(plan.transfer));
+   if(mounted.current){setSubmitted(true);onRefresh();}
+  }catch(e){if(mounted.current){setError((e as Error).message);}}
+  finally{if(mounted.current)setReviewing(false);}
+ }
+ return <section className="funding-step" aria-label={uiText('Fund your crew')}>
+  <div className="funding-main">
+   <span className="guided-eyebrow">{uiText('HyperCore USDC')}</span>
+   <h2>{uiText(direct?'Send directly to your crew':deposit?'Fund your Hyperliquid balance':plan.transfer?'Transfer to your crew':'Trading balance ready')}</h2>
+   <p className="funding-amount">{format(direct?plan.transfer:deposit?plan.incoming:plan.transfer||snapshot.equity)}</p>
+   {deposit?<><p>{uiText(direct?'In your funded Hyperliquid account, choose Send, select USDC, and send the displayed amount on HyperCore. Your crew detects the deposit automatically.':builtIn?'Connect MetaMask or sign in on Hyperliquid. Deposit USDC if needed, then choose Send and use the owner address below.':'On Hyperliquid, connect the wallet shown below and choose Deposit. Return here once your USDC is available for perpetuals trading.')}</p>
+    <div className="funding-recipient"><span>{uiText(direct?'Send to this crew on HyperCore':builtIn?'Send to this owner on HyperCore':'Use this wallet on Hyperliquid')}</span>
+     <code>{recipient}</code><button type="button" className="inline-link" onClick={async()=>{try{await navigator.clipboard.writeText(recipient);setCopied(true);}catch{setError('Copy unavailable. Select the address to copy it.');}}}>{copied?<Check size={14}/>:<Copy size={14}/>}{uiText(copied?'Address copied':'Copy address')}</button>
+    </div>
+    <a className="primary" href={venue} target="_blank" rel="noreferrer" onClick={()=>setOpened(true)}>{uiText(opened?'Reopen Hyperliquid':direct||builtIn?'Open Hyperliquid to send':'Open Hyperliquid to deposit')}<ArrowUpRight size={16}/></a>
+    <small role="status">{uiText(opened?'Waiting for your deposit. Your balance updates automatically.':'We check your balance when you return.')}</small>
+    <button type="button" className="inline-link funding-route" onClick={()=>{setOtherSource(!direct);setOpened(false);setCopied(false);}}>{uiText(direct?'Use my owner balance instead':'Send from another Hyperliquid account')}</button>
+   </>:plan.transfer>0?<><p>{uiText('Your owner wallet will send this amount on HyperCore. Trading starts after you approve access and sign Start.')}</p>
+    <dl className="funding-signers"><dt>{uiText('From · owner')}</dt><dd><code>{crew.owner}</code></dd><dt>{uiText('To · trading account')}</dt><dd><code>{crew.account}</code></dd></dl>
+    <button className="primary" disabled={busy||reviewing||submitted} onClick={canSign?sign:onWallet}>{uiText(!canSign?(builtIn?'Unlock owner wallet':'Connect owner wallet'):submitted?'Waiting for the crew balance…':reviewing?'Waiting for wallet or network…':'Sign crew transfer')}<ArrowRight size={16}/></button></>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>}
+   {error&&<p role="alert">{uiText(error)}</p>}
+  </div>
+  <aside className="funding-receipt"><h3>{uiText('Starting balance')}</h3>
+   <dl><div><dt>{uiText('Crew minimum')}</dt><dd>{format(MIN_CREW_EQUITY_USDC)}</dd></div>
+    <div><dt>{uiText('Already in crew')}</dt><dd>{format(snapshot.equity)}</dd></div>
+    <div><dt>{uiText('Available on Hyperliquid')}</dt><dd>{format(snapshot.available)}</dd></div>
+    {!direct&&plan.ownerActivation>0&&<div><dt>{uiText('Owner activation')}</dt><dd>{format(plan.ownerActivation)}</dd></div>}
+    {plan.crewActivation>0&&<div><dt>{uiText('Crew activation')}</dt><dd>{format(plan.crewActivation)}</dd></div>}
+   </dl>
+   {needsTokens&&<p className="funding-credit-note">{uiText('Paid AI credits start at 5 USDC on Elysium, plus gas.')}</p>}
+   <details><summary>{uiText('What else do I need?')}</summary><p>{uiText('Orders start at 10 USDC. At 1× leverage the bot uses up to 80% of free margin, so an order needs at least 12.50 USDC before size rounding. You can add more under Account & risk.')}</p>
+    {!needsTokens&&<p>{uiText('Your AI scans are already covered.')}</p>}
+    {needsTokens&&pricing.data?.elysiumCheckoutReady===false&&<p>{uiText('AI checkout is currently unavailable.')}</p>}
+    <a href="https://hyperliquid.gitbook.io/hyperliquid-docs/onboarding/how-to-start-trading" target="_blank" rel="noreferrer">{uiText('Official deposit guide ↗')}</a>
+   </details>
+  </aside>
+ </section>;
 }

@@ -7,7 +7,7 @@ import {Icon} from './Icons.js';
 import {tabNavigation} from './tabNavigation.js';
 import {CrewGlyph,crewVariant,PageEmpty,Status,money,signed,Plot} from './Dashboard.js';
 
-type Props={api?:import('./ResearchPages.js').Api;onFund?:(amount:string)=>void;summary?:import('../../../../packages/core/dashboard-view.js').BotSummary;detail:any;crews:any[];selected:string;cfg:any;busy:boolean;unlocked:boolean;onSelect:(id:string)=>void;onBack:()=>void;onCreate:()=>void;onModal:(modal:string)=>void;onPause:()=>void;onRenew:()=>void;onNavigate:(view:string)=>void;onRefresh:()=>void;initialTab?:'overview'|'account'|'activity'};
+type Props={api?:import('./ResearchPages.js').Api;onFund?:(amount:string)=>Promise<void>;summary?:import('../../../../packages/core/dashboard-view.js').BotSummary;detail:any;crews:any[];selected:string;cfg:any;busy:boolean;unlocked:boolean;onSelect:(id:string)=>void;onBack:()=>void;onCreate:()=>void;onModal:(modal:string)=>void;onPause:()=>void;onRenew:()=>void;onNavigate:(view:string)=>void;onRefresh:()=>void;initialTab?:'overview'|'account'|'activity'};
 export function CrewDetail({api,onFund,summary,detail,crews,selected,cfg,busy,unlocked,onSelect,onBack,onCreate,onModal,onPause,onRenew,onNavigate,onRefresh,initialTab='overview'}:Props){
  const [tab,setTab]=useState<'overview'|'account'|'activity'>(initialTab);
  useEffect(()=>setTab(initialTab),[initialTab,selected]);

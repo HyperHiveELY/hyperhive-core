@@ -703,8 +703,6 @@ html[data-theme=light] .settings-task-list>button[aria-pressed=true] { backgroun
 html[data-theme=light] .task-links>button { background: none; }
 html[data-theme=light] .deployment-paths>button[aria-pressed=true] { border-color: var(--wl-green); background: var(--wl-green-soft); }
 html[data-theme=light] .operator-flow .step-rail button { background: none; color: inherit; }
-html[data-theme=light] .funding-presets [aria-pressed=true],
-html[data-theme=light] .funding-paths [aria-pressed=true] { background: var(--wl-green-soft); }
 html[data-theme=light] .tokens-inline .token-checkout { background: none; }
 
 /* dashboard/theme.css */

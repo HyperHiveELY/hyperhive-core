@@ -31,3 +31,20 @@ it('refuses a provider that stays on HyperEVM after an Elysium switch request',a
  await wallet.connectExternal({request:async({method}:any)=>method==='eth_chainId'?'0x3e7':method==='eth_accounts'||method==='eth_requestAccounts'?[address]:null},'Test wallet');
  await expect(wallet.chainWallet(99901)).rejects.toThrow();wallet.lockOwnerWallet();
 });
+
+it('checks the selected MetaMask account and Arbitrum signing network for a crew transfer',async()=>{
+ vi.resetModules();browser();
+ let active='0x1';
+ const provider={request:vi.fn(async({method,params})=>{
+  if(method==='wallet_switchEthereumChain')active=params[0].chainId;
+  if(method==='eth_chainId')return active;
+  if(method==='eth_accounts'||method==='eth_requestAccounts')return [address];
+ })};
+ const wallet=await import('../apps/web/src/wallet.js');
+ await wallet.connectExternal(provider,'MetaMask');
+ const signer=await wallet.chainWallet(42161);
+ expect(signer.chain.id).toBe(42161);
+ expect(signer.account.address).toBe(address);
+ expect(provider.request).toHaveBeenCalledWith({method:'wallet_switchEthereumChain',params:[{chainId:'0xa4b1'}]});
+ wallet.lockOwnerWallet();
+});

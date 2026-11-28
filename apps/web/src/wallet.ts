@@ -1,7 +1,8 @@
+import type {AbstractWallet} from '@nktkas/hyperliquid/signing';
 import type {WalletProvider} from './wallet-providers.js';
 import { createPublicClient,createWalletClient,custom,http,type Hex } from 'viem';
 import { privateKeyToAccount,generatePrivateKey,type PrivateKeyAccount } from 'viem/accounts';
-import {base} from 'viem/chains';
+import {arbitrum,base} from 'viem/chains';
 import {creditTransferData} from '../../../packages/core/credit-transfer.js';
 import {CONTRACT_CHAIN_ID,contractChain,ELYSIUM_USDC} from '../../../packages/core/chain.js';
 import { ExchangeClient,InfoClient,HttpTransport } from '@nktkas/hyperliquid';
@@ -57,7 +58,7 @@ export async function connect(){
  if(walletMode==='local'&&localStorage.getItem(OWNER_STORAGE))throw Error('Unlock your built-in wallet using the wallet button first');
  const provider=externalProvider??window.ethereum;if(!provider)throw Error('Choose a wallet using the wallet button');const client=createWalletClient({transport:custom(provider)});const [address]=await client.requestAddresses();if(!address)throw Error('No wallet account selected');return {address:address.toLowerCase() as Hex,client:createWalletClient({account:address,transport:custom(provider)})};
 }
-export function exchange(wallet:PrivateKeyAccount|Awaited<ReturnType<typeof connect>>['client'],nonce?:number){return new ExchangeClient({transport:new HttpTransport({isTestnet:false}),wallet,signatureChainId:'0xa4b1',...(nonce===undefined?{}:{nonceManager:()=>nonce})});}
+export function exchange(wallet:AbstractWallet,nonce?:number){return new ExchangeClient({transport:new HttpTransport({isTestnet:false}),wallet,signatureChainId:'0xa4b1',...(nonce===undefined?{}:{nonceManager:()=>nonce})});}
 export async function payForTokens(invoice:{id?:string;network?:'hypercore'|'elysium';owner:string;pay_to:string;amount:string;nonce:number;expires_at:number}){
  if(Date.now()>=Number(invoice.expires_at))throw Error('This purchase expired. Check payment history before creating another.');
  if(invoice.network==='elysium'){
@@ -115,8 +116,8 @@ export async function restoreAccount(file:File,password:string){
   if(file.size>10000)throw Error('Invalid wallet backup');return decryptWallet(JSON.parse(await file.text()),password);
 }
 export function download(name:string,data:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-export async function chainWallet(chainId:typeof CONTRACT_CHAIN_ID|8453=CONTRACT_CHAIN_ID){
- const chain=chainId===CONTRACT_CHAIN_ID?contractChain:base;
+export async function chainWallet(chainId:typeof CONTRACT_CHAIN_ID|8453|42161=CONTRACT_CHAIN_ID){
+ const chain=chainId===CONTRACT_CHAIN_ID?contractChain:chainId===42161?arbitrum:base;
  if(walletMode==='local'&&ownerAccount)return createWalletClient({account:ownerAccount,chain,transport:http()});
  const {address}=await connect();const provider=externalProvider??window.ethereum;if(!provider)throw Error('Reconnect your wallet');
  try{await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x'+chainId.toString(16)}]});}

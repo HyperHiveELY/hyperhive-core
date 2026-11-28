@@ -6,6 +6,7 @@ export { canonicalize };
 export const hash = (v: unknown): Hex => keccak256(stringToHex(canonicalize(v)));
 export const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform(v => v.toLowerCase() as Hex);
 export const Signature = z.string().regex(/^0x[0-9a-fA-F]{130}$/);
+export const MIN_CREW_EQUITY_USDC = 10;
 export const Policy = z.strictObject({
   v:z.literal(1), network:z.literal('mainnet'), owner:Address, account:Address,
   crewId:z.string().uuid(), name:z.string().min(1).max(40), markets:z.array(z.string().regex(/^[A-Za-z0-9]{1,15}$/)).min(1).max(30),

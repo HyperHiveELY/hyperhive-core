@@ -6,7 +6,7 @@ import {accessStatus} from '../../packages/core/access.js';
 import type {Database} from '../../packages/core/db.js';
 import {config} from '../../packages/core/config.js';
 import {localMode} from '../../packages/core/local-mode.js';
-import {type Crew,verifyPolicy,hash} from '../../packages/core/domain.js';
+import {MIN_CREW_EQUITY_USDC,type Crew,verifyPolicy,hash} from '../../packages/core/domain.js';
 import {accountState,info} from '../../packages/core/venue.js';
 import {verifyLocalIdentity,type LocalIdentity} from '../../packages/core/local-identity.js';
 import {pinnedLocalSigner} from '../signer/local-keys.js';
@@ -33,7 +33,7 @@ export async function executionReadiness(db:Database,crew:Crew,state:Awaited<Ret
   {id:'worker',label:'AI worker is running',ok:healthy('worker')},
   {id:'signer',label:local?'Local mainnet signer is running':'Mainnet signer is running',ok:config.LIVE_TRADING_ENABLED==='true'&&healthy('signer')},
   {id:'identity',label:local?'Local agent identity is verified':'Agent identity matches the signed policy',ok:identityValid},
-  {id:'funded',label:'Trading account has at least 10 USDC equity',ok:Number.isFinite(accountValue)&&accountValue>=10},
+  {id:'funded',label:`Trading account has at least ${MIN_CREW_EQUITY_USDC} USDC equity`,ok:Number.isFinite(accountValue)&&accountValue>=MIN_CREW_EQUITY_USDC},
   {id:'margin',label:'Free margin is available',ok:Number(state.withdrawable)>0},
   {id:'cap',label:'Balance is within your signed account limit',ok:accountValue<=crew.policy.maxAccountValue},
   {id:'agent',label:'Current trading agent is approved on Hyperliquid',ok:identityValid&&agents.some(a=>a.address.toLowerCase()===identity.agent.toLowerCase()&&(!a.validUntil||a.validUntil>Date.now()))},
