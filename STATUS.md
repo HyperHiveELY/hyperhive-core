@@ -25,7 +25,7 @@ The public tools on hyperhive.tech are live: the AI scanner, the wallet check, a
 | --- | --- | --- |
 | SlipRoot | `0x705d93541aaf4719d792540ebb92aaf75c4d7275` | `ROOT_CONTRACT` |
 | MeasurementRegistry | `0xA3Bb08B0CAD14157B2F44662750a72c0557be6Da` | `SlipRoot.registry()` |
-| Governance timelock (owner) | `0x146Fe93af213d34bd16268F3E0eCc88aC537dAdd`, delay 172,800 s (48 h) | `SlipRoot.owner()`, `getMinDelay()` |
+| Governance timelock (owner) | `0x146Fe93af213d34bd16268F3E0eCc88aC537dAdd`, delay 172,800 s (48 h) in the current deployment; the no-delay core contracts replace it at the next deployment | `SlipRoot.owner()`, `getMinDelay()` |
 | Root poster | `0x2397c78dD344F119566AC50c5F311f2453Cf8977` | Latest `SlipRoot.slips(hour)` |
 | Auditor | unset (`0x000…000`) | `SlipRoot.auditor()` |
 | $HIVE | `0xeb53b31d32efeded72d72711f8c318dbcb415834`, 18 decimals, about 1 billion supply | token contract |
@@ -35,7 +35,7 @@ Trading happens on Hyperliquid mainnet.
 ## Before crews open beyond studio validation
 
 1. Top up the root poster and confirm hourly roots resume.
-2. Redeploy the signer with the protective-order fix, restricted agent scope and identity publishing; register the new measurement through the 48-hour timelock.
+2. Deploy the no-delay core contracts (Governance, MeasurementRegistry and SlipRoot) and switch the app to them. Then redeploy the signer with the protective-order fix, restricted agent scope and identity publishing, and approve its measurement and poster in one call, with no waiting period.
 3. Run `npm run testnet:e2e` and publish its report.
 4. Make one studio validation trade and publish its evidence pack (VERIFY.md), checked with `npm run verify:trail`.
 5. Wire the Auditor and have at least two independent operators.

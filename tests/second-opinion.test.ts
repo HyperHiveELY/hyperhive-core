@@ -2,7 +2,7 @@ import {beforeAll,afterAll,beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {Database} from '../packages/core/db.js';
 import {config} from '../packages/core/config.js';
 import {ChatCompletionsProvider} from '../packages/ai/chat.js';
-import {secondOpinion,tradeNumbers,type TradeIdea} from '../packages/ai/second-opinion.js';
+import {numeric,secondOpinion,tradeNumbers,type TradeIdea} from '../packages/ai/second-opinion.js';
 import {createSecondOpinion} from '../apps/api/second-opinion.js';
 import {createServer} from '../apps/api/server.js';
 import {market as fixture} from './fixtures.js';
@@ -111,4 +111,14 @@ it('exposes public routes, validates trades, preserves origin checks and limits 
   const limited=await send(trade);expect(limited.statusCode).toBe(429);expect(Number(limited.headers['retry-after'])).toBeGreaterThan(3500);
   expect((await send(trade,'192.0.2.2')).statusCode).toBe(200);expect(provider).toHaveBeenCalledTimes(2);
  }finally{await app.close();}
+});
+
+it('drops Skeptic reasons that state their own numbers, keeping coin names with digits',async()=>{
+ review('KILL',['A 374-point drop would liquidate you near 54,257.','Momentum is fading near recent highs.']);
+ expect((await secondOpinion(db,idea(),fresh())).reasons).toEqual(['Momentum is fading near recent highs.']);
+ review('PASS',['Liquidation is only 8.9% away.']);
+ expect(await secondOpinion(db,idea(),fresh())).toMatchObject({verdict:'Would take it',reasons:['The Skeptic found no clear flaw in this setup. Check the numbers below.']});
+ review('KILL',['At 10x this is risky.']);
+ expect((await secondOpinion(db,idea(),fresh())).reasons).toEqual(['The Skeptic sees too much risk in this setup. Check the numbers below.']);
+ expect(numeric('kPEPE1000 is stretched.','kPEPE1000')).toBe(false);
 });

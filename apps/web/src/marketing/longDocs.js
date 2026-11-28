@@ -240,9 +240,9 @@ export const whitepaper = {
         ['AuditorStake', 'Stakes, commit–reveal rounds, strikes and rewards'],
         ['FeeSplitter', 'Fixed split of incoming fees'],
         ['BuyBurn', 'Buys $HIVE with its share of fees and burns it'],
-        ['Governance', 'A two-day timelock that owns the registry, roots and buy-and-burn'],
+        ['Governance', 'A timelock with no delay that owns the roots and buy-and-burn; the team wallet approves signer measurements'],
       ]],
-      ['p', 'Changes to approved measurements, posters and routes pass through the 48-hour timelock. A separate emergency role can retire a measurement or halt Auditor rounds; only governance can resume them. User withdrawals and reward claims stay callable throughout.'],
+      ['p', 'Signer measurements and posters are approved by the team wallet in one call and take effect at once. Route changes go through the governance timelock, which has no delay. There is no public notice period, so users rely on the team and governance key holders. A separate emergency role can retire a measurement or halt Auditor rounds; only governance can resume them. User withdrawals and reward claims stay callable throughout.'],
     ]},
     {id: 'economics', title: 'Economics and $HIVE', blocks: [
       ['p', 'Users prepay AI usage with Tokens (1 USDC buys 1,000 Tokens). Each filled order pays a builder fee of 0.03% of order size, or 0.02% for eligible $HIVE holders. There is no performance, deposit or withdrawal fee.'],

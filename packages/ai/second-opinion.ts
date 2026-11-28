@@ -29,6 +29,8 @@ export function tradeNumbers(idea:TradeIdea,market:Snapshot):TradeNumbers{
   tradeStopPx:stop!==null&&(stopWarning===null||stopWarning==='inside-noise')?stop:suggestedStopPx,
  };
 }
+/** True when a reason states a figure, ignoring digits that are part of the coin's own name. */
+export const numeric=(reason:string,market:string)=>/\d/.test(reason.split(market).join(''));
 const blocking:Partial<Record<Exclude<StopWarning,null>,string>>={
  'wrong-side':'Your stop is on the wrong side of the current price.',
  'beyond-liquidation':'Your stop is past your liquidation price, so it would never fire.',
@@ -45,9 +47,12 @@ export async function secondOpinion(db:Database,idea:TradeIdea,market:Snapshot):
   settle:(id,cost,status)=>settleScanCall(db,id,cost,status),
  },12000);
  const trade={market:idea.market,side:idea.side,leverage:idea.leverage,stopPx:idea.stopPx,liquidationPx:numbers.liquidationPx,liquidationPct:numbers.liquidationPct,stopWarning:numbers.stopWarning};
- const review=await call(skeptic,SKEPTIC+' '+publicCopy+' A newcomer plans this trade and wants a second opinion before placing it. PASS means you would take it as planned; KILL means you would pass on it. Judge the direction against the market facts, and the leverage and stop against normal price swings (the atr field is one hour of normal movement). If stopPx is null there is no stop; say so if it matters. Write each reason to the user in plain words.',{trade,market},Decision);
+ const review=await call(skeptic,SKEPTIC+' '+publicCopy+' A newcomer plans this trade and wants a second opinion before placing it. PASS means you would take it as planned; KILL means you would pass on it. Judge the direction against the market facts, and the leverage and stop against normal price swings (the atr field is one hour of normal movement). If stopPx is null there is no stop; say so if it matters. Write each reason to the user in plain words. Never write any number in a reason: no prices, percentages, point moves, ATR multiples or leverage figures. The page shows the exact numbers, computed by code, right next to your words, so describe size in words instead, such as close to liquidation, a normal hourly swing, or near recent highs.',{trade,market},Decision);
  let {verdict,reasons}=Decision.parse(review.value);
- reasons=reasons.map(reason=>plain(reason,'The review needs clearer evidence.'));
+ // Code computes every number on the page; drop AI reasons that state their own figures so they cannot contradict it.
+ const given=reasons.length;
+ reasons=reasons.filter(reason=>!numeric(reason,idea.market)).map(reason=>plain(reason,'The review needs clearer evidence.'));
+ if(given&&!reasons.length)reasons=[verdict==='KILL'?'The Skeptic sees too much risk in this setup. Check the numbers below.':'The Skeptic found no clear flaw in this setup. Check the numbers below.'];
  const flaw=numbers.stopWarning&&blocking[numbers.stopWarning];
  if(flaw){verdict='KILL';reasons=[flaw,...reasons].slice(0,3);}
  if(!reasons.length){verdict='KILL';reasons=['The review did not give a clear reason to go ahead.'];}

@@ -10,7 +10,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
 
 contract Governance is TimelockController {
-    constructor(address[] memory proposers,address[] memory executors) TimelockController(48 hours,proposers,executors,address(0)) {}
+    constructor(address[] memory proposers,address[] memory executors) TimelockController(0,proposers,executors,address(0)) {}
 }
 
 contract HIVE is ERC20 {
@@ -193,9 +193,9 @@ contract BuyBurn is Ownable2Step,ReentrancyGuard {
     /// @notice Set governance approval for a deployed routing contract.
     function setRouter(address router,bool enabled) external onlyOwner {require(router.code.length>0);routers[router]=enabled;emit RouterSet(router,enabled);}
     /// @notice Trade the authorized amount and send received HIVE to the burn address.
-    /// @dev The owner is the 48-hour timelock, whose matured operations anyone may execute. The minimum
-    /// output is fixed when governance schedules the call, so the call also carries a deadline: governance
-    /// sets it shortly after the operation matures, and a late execution reverts instead of trading at a
+    /// @dev The owner is the governance timelock, which has no minimum delay; anyone may execute a ready
+    /// operation. The minimum output is fixed when governance schedules the call, so the call also carries a
+    /// deadline: governance sets it shortly after scheduling, and a late execution reverts instead of trading at a
     /// stale price. Schedule a fresh operation with a current minimum if the window passes.
     // The balance delta is intentional: HIVE is the immutable fixed-supply ERC20.
     // Both the caller and router are governance-controlled. The sole swap entry

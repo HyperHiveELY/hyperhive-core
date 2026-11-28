@@ -188,7 +188,7 @@ npm run verify        # check a record's slips and roots
 
 ## Contracts
 
-All on **Kinetiq Elysium, chain ID 99901**. Ownership sits behind a two-day governance timelock.
+All on **Kinetiq Elysium, chain ID 99901**. The team wallet approves signer measurements directly, and SlipRoot and BuyBurn sit behind a governance timelock with no delay, so approved changes take effect immediately.
 
 | Contract | Address | Deployed (UTC) | Deployment transaction |
 |---|---|---|---|

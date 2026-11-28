@@ -37,7 +37,7 @@ export async function verifyDeployment(saved:any){
  const equal=(value:unknown,expected:unknown,label:string)=>{if(String(value).toLowerCase()!==String(expected).toLowerCase())throw Error(label+' differs from the reviewed plan');};
  equal(await read('SlipRoot','owner'),a.Governance,'SlipRoot owner');
  equal(await read('MeasurementRegistry','owner'),i.governanceProposer,'MeasurementRegistry owner');
- equal(await read('Governance','getMinDelay'),172800n,'Governance delay');
+ equal(await read('Governance','getMinDelay'),0n,'Governance delay');
  for(const [role,account] of [['PROPOSER_ROLE',i.governanceProposer],['CANCELLER_ROLE',i.governanceProposer],['EXECUTOR_ROLE','0x'+'0'.repeat(40)],['DEFAULT_ADMIN_ROLE',a.Governance]]){
   const roleId=role==='DEFAULT_ADMIN_ROLE'?('0x'+'0'.repeat(64)):keccak256(stringToHex(role));
   equal(await read('Governance','hasRole',[roleId,account]),true,role);

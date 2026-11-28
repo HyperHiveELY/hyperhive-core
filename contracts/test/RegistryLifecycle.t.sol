@@ -55,6 +55,6 @@ contract RegistryLifecycleTest {
         split.distribute();
         address[] memory proposers=new address[](1);proposers[0]=address(this);
         Governance gov=new Governance(proposers,proposers);
-        require(gov.getMinDelay()==48 hours);
+        require(gov.getMinDelay()==0);
     }
 }

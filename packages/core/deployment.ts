@@ -47,7 +47,7 @@ export async function buildDeployment(input:unknown,nonce:number){
  const addresses=Object.fromEntries(names.map((name,i)=>[name,getContractAddress({from:values.deployer,nonce:BigInt(nonce+i)})])) as Record<typeof names[number],Hex>;
  const args:Record<typeof names[number],unknown[]>={Governance:[[values.governanceProposer],['0x0000000000000000000000000000000000000000']],HIVE:[values.tokenRecipient,parseUnits(values.hiveSupply,18)],MeasurementRegistry:[values.governanceProposer,values.guardian],SlipRoot:[addresses.Governance,addresses.MeasurementRegistry],AuditorStake:[addresses.HIVE,addresses.SlipRoot,parseUnits(values.minimumAuditorStake,18),values.usdc],BuyBurn:[addresses.Governance,values.usdc,addresses.HIVE],FeeSplitter:[values.usdc,values.workers,values.treasury,addresses.AuditorStake,addresses.BuyBurn]};
  const transactions=await Promise.all(names.map((name,index)=>encodeStep(name,args[name],addresses[name],values.deployer,nonce+index)));
- const governance={target:addresses.SlipRoot,value:'0',data:encodeFunctionData({abi:rootsAbi,functionName:'setAuditor',args:[addresses.AuditorStake]}),predecessor:toHex(0,{size:32}),salt:hash({purpose:'HyperHive/setAuditor',addresses}),delay:172800};
+ const governance={target:addresses.SlipRoot,value:'0',data:encodeFunctionData({abi:rootsAbi,functionName:'setAuditor',args:[addresses.AuditorStake]}),predecessor:toHex(0,{size:32}),salt:hash({purpose:'HyperHive/setAuditor',addresses}),delay:0};
  return {version:1,chainId:CONTRACT_CHAIN_ID,createdAt:Date.now(),input:values,addresses,transactions,governance};
 }
 /** Check the chain and canonical USDC, then quote a plan using the pending deployer nonce. */

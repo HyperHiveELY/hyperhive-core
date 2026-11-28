@@ -9,7 +9,7 @@ beforeEach(()=>{
  h.chain.mockResolvedValue(99901);
  h.read.mockImplementation(async({functionName,args,blockNumber})=>{
   expect(blockNumber).toBe(123n);
-  const values:Record<string,unknown>={lastHour:100n,auditor:zeroAddress,registry,owner:registry,crewCount:0n,getMinDelay:172800n,posterMeasurement:code,posterQuote:code,approved:true,active:true,symbol:'HIVE',decimals:18,totalSupply:1000000000000000000000000000n};
+  const values:Record<string,unknown>={lastHour:100n,auditor:zeroAddress,registry,owner:registry,crewCount:0n,getMinDelay:0n,posterMeasurement:code,posterQuote:code,approved:true,active:true,symbol:'HIVE',decimals:18,totalSupply:1000000000000000000000000000n};
   if(functionName==='slips')return [zeroHash,zeroHash,0,args[0]>=98n?1800000000n:0n,poster];
   if(!(functionName in values))throw Error('Unexpected read');return values[functionName];
  });
