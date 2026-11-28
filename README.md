@@ -1,18 +1,24 @@
 <div align="center">
 
-<img src="apps/web/public/art/hyperhive-wordmark.svg" alt="HyperHive" width="320" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/art/hyperhive-wordmark-white.svg" />
+  <img src="apps/web/public/art/hyperhive-wordmark.svg" alt="HyperHive" width="300" />
+</picture>
 
 ### AI trading crews for Hyperliquid perps
 
-AI suggests the trade. Plain code sizes it. A sealed signer places it.<br/>
-Public fills can be compared with signed slips you can check yourself.
+**AI proposes the trade. Code defines the boundaries.**<br/>
+A sealed signer places every order with a stop and take-profit, and every fill can be checked against a signed slip.
 
-[![Website](https://img.shields.io/badge/website-hyperhive.tech-0b684e?style=for-the-badge)](https://hyperhive.tech)
+<br/>
+
+[![Website](https://img.shields.io/badge/hyperhive.tech-open-0b684e?style=for-the-badge)](https://hyperhive.tech)
+[![Demo](https://img.shields.io/badge/1--minute%20demo-watch-97fce3?style=for-the-badge&labelColor=03211c)](https://hyperhive.tech/demo)
 [![Docs](https://img.shields.io/badge/docs-read-111111?style=for-the-badge)](https://hyperhive.tech/docs)
 [![Whitepaper](https://img.shields.io/badge/whitepaper-read-111111?style=for-the-badge)](https://hyperhive.tech/whitepaper)
-[![Demo](https://img.shields.io/badge/demo-1%20minute-97fce3?style=for-the-badge&labelColor=03211c)](https://hyperhive.tech/demo)
+[![Telegram](https://img.shields.io/badge/Telegram-join-26a5e4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/hyperhiveonelysium)
 
-[![$HIVE](https://img.shields.io/badge/%24HIVE-0xeb53...5834-97fce3?labelColor=03211c)](#hive-contract-address)
+[![$HIVE](https://img.shields.io/badge/%24HIVE-0xeb53...5834-97fce3?labelColor=03211c)](#hive)
 [![Verify](https://github.com/HyperHiveELY/hyperhive-core/actions/workflows/verify.yml/badge.svg)](https://github.com/HyperHiveELY/hyperhive-core/actions/workflows/verify.yml)
 [![Built on Hyperliquid](https://img.shields.io/badge/built%20on-Hyperliquid-97fce3?labelColor=03211c)](https://hyperliquid.xyz)
 [![Elysium](https://img.shields.io/badge/contracts-Elysium%20·%2099901-0b684e)](#contracts)
@@ -21,29 +27,80 @@ Public fills can be compared with signed slips you can check yourself.
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.12-339933?logo=node.js&logoColor=white)](package.json)
 [![Security](https://img.shields.io/badge/security-report%20privately-b60205)](SECURITY.md)
 
+<br/>
+
+<a href="https://hyperhive.tech">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/home-dark.png" />
+    <img src="assets/readme/home-light.png" alt="The HyperHive homepage" width="880" />
+  </picture>
+</a>
+
 </div>
 
----
+<a id="hive"></a>
 
-## $HIVE contract address
+## $HIVE
 
 ```
 0xeb53b31d32efeded72d72711f8c318dbcb415834
 ```
 
-The same address is shown, ready to copy, at the top of [hyperhive.tech](https://hyperhive.tech) and inside the workspace.
+Kinetiq Elysium (chain 99901) · 18 decimals · about 1 billion supply. The same address sits at the top of [hyperhive.tech](https://hyperhive.tech), ready to copy. Holders above the set amount can claim free Tokens each week and pay a lower fee on fills.
 
-## What HyperHive does
+## Try it now
 
-HyperHive is designed to run a crew of five agents that trades Hyperliquid perps from a fresh account **you own**. The AI can only fill in a trade card. Deterministic code decides the size. A sealed signer holds the crew's agent key and signs only trading actions with it, places a stop and take-profit with every entry and runs exits. The Auditor role is **not yet wired**. It is intended to match public fills to signed slips; its bonds and operation are later steps.
+Three tools work straight away, with no signup.
 
-HyperHive shows *how* an account was traded, not what it will make. **Trading perps can lose everything in the crew account.**
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="https://hyperhive.tech/scan"><img src="assets/readme/scan.png" alt="AI scanner" /></a>
+      <h3><a href="https://hyperhive.tech/scan">AI scanner</a></h3>
+      Pick any Hyperliquid coin. The Scouts read the market and the Skeptic checks the idea. You get a direction and the price that proves it wrong, or a reason to wait. Free, no wallet.
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://hyperhive.tech/check"><img src="assets/readme/wallet-check.png" alt="Wallet check" /></a>
+      <h3><a href="https://hyperhive.tech/check">Wallet check</a></h3>
+      Paste any Hyperliquid address. See how close each position is to liquidation, which ones have no stop, and what trading costs. Read-only, no connection.
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://hyperhive.tech/dashboard/exits"><img src="assets/readme/auto-exits.png" alt="Auto exits" /></a>
+      <h3><a href="https://hyperhive.tech/dashboard/exits">Auto exits</a></h3>
+      Connect your wallet and add stops and take-profits to open positions in one go. The orders rest on Hyperliquid, so they trigger even when HyperHive is offline.
+    </td>
+  </tr>
+</table>
 
-## Status
+Inside the [workspace](https://hyperhive.tech/dashboard) you also get the **trade builder** (pick a market and a direction; your crew sizes it within your limits and adds the stop and take-profit, with paper or live funds) and the **$HIVE holder drop**. Light and dark mode on every page.
 
-Crews are in studio validation. No live crew trade has been published yet, the Auditor role is not wired, and live orders from the trade builder wait for a signer update. [STATUS.md](STATUS.md) lists what is live, what is simulated and what is left, with the on-chain addresses. Run `npm run status` for a fresh read.
+## Status at a glance
+
+| | Area | State |
+|:-:|---|---|
+| 🟢 | Website, AI scanner, wallet check, auto exits, $HIVE drop | Live |
+| 🟢 | Hosted signer | Running on Phala (Intel TDX) |
+| 🟡 | Trade builder | Paper trades live; live orders wait for the next signer update |
+| 🟡 | Hourly slip roots | Anchored on Elysium from 27 Nov 21:00 UTC; paused since 28 Nov 04:05 UTC until the poster wallet is refilled |
+| 🟡 | Crews | Studio validation. No live crew trade published yet |
+| ⚪ | Auditor | Not yet wired |
+| ⚪ | External security review | Not yet done. Scope in [SECURITY.md](SECURITY.md) |
+
+[STATUS.md](STATUS.md) has every address and how to check each line yourself. Run `npm run status` for a fresh read.
 
 ## How a crew works
+
+A crew is five roles trading Hyperliquid perps from a fresh account **you own**. The AI can only fill in a trade card. Plain code decides the size. The signer is the only part that can place an order, and it can only trade.
+
+```mermaid
+flowchart LR
+  S["Scouts<br/><sub>3 or 5 AI models</sub>"] -->|trade card| K["Skeptic<br/><sub>different model family</sub>"]
+  K -->|pass| Z["Sizer<br/><sub>plain code</sub>"]
+  K -.->|kill| X((no trade))
+  Z -->|size, stop, take-profit| E["Executor<br/><sub>sealed signer</sub>"]
+  E -->|order + brackets| H[(Hyperliquid)]
+  E -->|signed slip| R[(Hourly root<br/>on Elysium)]
+```
 
 | | Role | What it is | Can | Cannot |
 |---|---|---|---|---|
@@ -53,6 +110,9 @@ Crews are in studio validation. No live crew trade has been published yet, the A
 | 4 | **Executor** | Signer running measured code | Place, change and cancel orders; run exits | Withdraw, transfer, move to vaults or approve |
 | 5 | **Auditor** | Not yet wired; planned bonded checker | Intended to match fills to slips and vote on each hour | Change orders or records |
 
+<details>
+<summary><b>The sizing rule</b></summary>
+
 ```text
 risk     = min(0.20 × weekly budget, remaining weekly budget)
 d        = max(|mark − invalidation|, 1.2 × ATR(1h))
@@ -61,7 +121,28 @@ size     = risk ÷ (d + 2 × mark × fees)
 stop     = mark ∓ d          take-profit = mark ± 3d
 ```
 
+</details>
+
+Every resting stop and take-profit is checked each exit loop: right side, full size, right trigger price, placed for this position. A bad or missing one is replaced first and then cancelled, and a trigger that was already crossed closes the position at once.
+
 Full details: [docs](https://hyperhive.tech/docs) · [whitepaper](https://hyperhive.tech/whitepaper)
+
+## Check it yourself
+
+Each fill should trace back to a signed slip and an on-chain root.
+
+```mermaid
+flowchart LR
+  F[Hyperliquid fill] --> SL[Signed slip] --> A[Signed acknowledgement] --> AR[Hourly archive] --> M[Merkle proof] --> SR["SlipRoot.verifySlip<br/><sub>Elysium</sub>"]
+```
+
+```bash
+npm run verify:trail     # one fill → slip → archive → proof → on-chain root
+npm run verify:signer    # hardware quote, measurement and pinned images
+npm run status           # what is live right now, read from the API, Elysium and Hyperliquid
+```
+
+How to read the output: [VERIFY.md](VERIFY.md). What each test layer fakes and what runs for real: [TESTING.md](TESTING.md).
 
 ## Who can move your funds
 
@@ -69,20 +150,7 @@ Full details: [docs](https://hyperhive.tech/docs) · [whitepaper](https://hyperh
 - **The signer** exposes only orders, cancels, modifies and leverage updates. Hyperliquid agent keys have broader powers if used outside this code. Withdrawals need the owner’s key. See [agent permissions and revocation](AGENT-PERMISSIONS.md).
 - **Stand down** stops new entries only. Stops, take-profits and exits keep running, and you can always close or withdraw on Hyperliquid yourself.
 
-## Repository
-
-| Path | What's inside |
-|---|---|
-| [`apps/web`](apps/web) | Website, workspace dashboard and guided walkthrough |
-| [`apps/api`](apps/api) | API, sessions, Tokens checkout and record pages |
-| [`apps/signer`](apps/signer) | Executor: signs slips and orders, runs exits |
-| [`apps/worker`](apps/worker) | Crew loop: scouts, Skeptic and Sizer |
-| [`apps/auditor`](apps/auditor) | Auditor implementation and hourly match roots; not yet wired |
-| [`apps/paper`](apps/paper) | Paper trading engine |
-| [`packages/core`](packages/core) | Sizing, exits, slips, matching and verification |
-| [`packages/ai`](packages/ai) | Model calls behind the Scouts and Skeptic |
-| [`contracts`](contracts) | `HIVE`, `MeasurementRegistry`, `SlipRoot`, `AuditorStake`, `FeeSplitter`, `BuyBurn`, `Governance` |
-| [`tests`](tests) | Regression, property and contract suites |
+HyperHive shows *how* an account was traded, not what it will make. **Trading perps can lose everything in the crew account.**
 
 ## Quick start
 
@@ -100,28 +168,57 @@ npm test              # contracts build + test suite
 npm run verify        # check a record's slips and roots
 ```
 
+<details>
+<summary><b>Repository layout</b></summary>
+
+| Path | What's inside |
+|---|---|
+| [`apps/web`](apps/web) | Website, workspace dashboard and guided walkthrough |
+| [`apps/api`](apps/api) | API, sessions, Tokens checkout and record pages |
+| [`apps/signer`](apps/signer) | Executor: signs slips and orders, runs exits |
+| [`apps/worker`](apps/worker) | Crew loop: scouts, Skeptic and Sizer |
+| [`apps/auditor`](apps/auditor) | Auditor implementation and hourly match roots; not yet wired |
+| [`apps/paper`](apps/paper) | Paper trading engine |
+| [`packages/core`](packages/core) | Sizing, exits, slips, matching and verification |
+| [`packages/ai`](packages/ai) | Model calls behind the Scouts and Skeptic |
+| [`contracts`](contracts) | `HIVE`, `MeasurementRegistry`, `SlipRoot`, `AuditorStake`, `FeeSplitter`, `BuyBurn`, `Governance` |
+| [`tests`](tests) | Regression, property and contract suites |
+
+</details>
+
 ## Contracts
 
-Contracts target **Kinetiq Elysium, chain ID 99901**, with a two-day governance timelock in the source. The legacy FeeSplitter code specifies 80% to worker operators, 10% treasury, 5% to the Auditor destination and 5% to buy and burn $HIVE. This does not establish current fee activity. The Auditor is **not yet wired**. See [status and public addresses](STATUS.md) and [SECURITY.md](SECURITY.md) for the authority model and invariants.
+All on **Kinetiq Elysium, chain ID 99901**. Ownership sits behind a two-day governance timelock.
+
+| Contract | Address | Deployed (UTC) | Deployment transaction |
+|---|---|---|---|
+| Governance timelock | `0x146Fe93af213d34bd16268F3E0eCc88aC537dAdd` | 27 Nov 2026 19:05 · block 11751123 | `0x810f17212e6af874c603e03a2764b192ced5a3cb1679ca4e4195037807ce09e7` |
+| MeasurementRegistry | `0xA3Bb08B0CAD14157B2F44662750a72c0557be6Da` | 27 Nov 2026 21:24 · block 11803973 | `0x59a9e801d8c115b1757747ffe9d8f4bc86c6e76c30cbb9ec308b8c558497d717` |
+| SlipRoot | `0x705d93541aaf4719d792540ebb92aaf75c4d7275` | 27 Nov 2026 21:25 · block 11804382 | `0xe602a1b518f218a7448d6945065d506fc1d3aea0fd12d8ab70715dc404dde3d7` |
+| $HIVE | `0xeb53b31d32efeded72d72711f8c318dbcb415834` | 28 Nov 2026 01:34 · block 11902528 | `0x94c6eb5437f05907ec3ecab5f379def3af3740f69d7d2a1c108ce3a5a01c0561` (created through a token launch contract) |
+
+Check any row with `cast tx <transaction> --rpc-url https://rpc.elysium.kinetiq.xyz`. The legacy FeeSplitter code specifies 80% to worker operators, 10% treasury, 5% to the Auditor destination and 5% to buy and burn $HIVE; this does not establish current fee activity. See [STATUS.md](STATUS.md) and [SECURITY.md](SECURITY.md) for the authority model and invariants.
 
 ## Repository history
 
-The public repository was published on **27 Nov 2026**, according to the team's publication statement. The root commit's history was reconstructed. Commit dates are not evidence of when the work happened. Git records root commit `a29c038` with author and committer dates of 7 Oct 2026; that timestamp does not establish a project start date or public availability.
+**Commit dates in this repository are not a timeline.** This public repository is generated from a private development repository by an automated release step that copies an approved list of files. Its history was imported as a reconstructed series: the root commit `a29c038` says so in its message, and the dates from 7 Oct 2026 onward were assigned during that import, not when the work was done. Use the public records below instead.
 
-| Event | Date | Evidence or information still needed |
-| --- | --- | --- |
-| Project started | [TEAM] Actual start month | [TEAM] Supporting project records |
-| History reconstructed | [TEAM] Date | [TEAM] Real reason and reconstruction method |
-| Implementation milestones | [TEAM] Dates | [TEAM] Milestones and supporting records outside reconstructed commit dates |
-| Public repository published | 27 Nov 2026 | Team publication statement; [TEAM] link to the original publication record |
-| SlipRoot deployed | [TEAM] Date | [TEAM] Deployment transaction for `0x705d93541aaf4719d792540ebb92aaf75c4d7275` |
-| $HIVE deployed | [TEAM] Date | [TEAM] Deployment transaction for `0xeb53b31d32efeded72d72711f8c318dbcb415834` |
-| Registry and governance deployed | [TEAM] Dates | [TEAM] Verified addresses and deployment transactions |
-| First live crew trade | Not yet reported | [TEAM] Add the public record and venue evidence when completed |
+| Event | Date (UTC) | Public record |
+|---|---|---|
+| Public repository created | 27 Nov 2026 14:49 | GitHub repository creation time |
+| Governance timelock deployed | 27 Nov 2026 19:05 | Elysium transaction `0x810f…09e7` |
+| MeasurementRegistry and SlipRoot deployed | 27 Nov 2026 21:24–21:25 | Elysium transactions `0x59a9…d717`, `0xe602…d3d7` |
+| First hourly slip root anchored | Hour of 27 Nov 2026 21:00 | `SlipRoot.slips(hour)` on Elysium |
+| $HIVE deployed | 28 Nov 2026 01:34 | Elysium transaction `0x94c6…0561` |
+| First live crew trade | Not yet | Will be published with its evidence pack ([VERIFY.md](VERIFY.md)) |
 
 ## Security
 
-Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/HyperHiveELY/hyperhive-core/security/advisories/new). Never include wallet backups, credentials or private keys. Details in [SECURITY.md](SECURITY.md).
+Report vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/HyperHiveELY/hyperhive-core/security/advisories/new). Never include wallet backups, credentials or private keys. Details, including the planned external review scope, in [SECURITY.md](SECURITY.md).
+
+## Community
+
+Questions, ideas and feedback: [t.me/hyperhiveonelysium](https://t.me/hyperhiveonelysium).
 
 ## License
 
