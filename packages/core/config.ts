@@ -8,6 +8,8 @@ export const config=env.extend({
  SCAN_ENABLED:z.enum(['true','false']).default('true'),
  // Platform spending cap per UTC day, including conservative reservations.
  SCAN_DAILY_BUDGET_USD:z.coerce.number().nonnegative().default(20),
+ // Free AI for each owner's first hours of AI use, counted from their first scan. 0 turns it off.
+ AI_TRIAL_HOURS:z.coerce.number().int().min(0).max(720).default(24),
 }).parse(process.env);
 export const isTestnet=config.HYPERLIQUID_NETWORK==='testnet';
 if(config.NODE_ENV==='production'&&isTestnet)throw Error('Production requires Hyperliquid mainnet');

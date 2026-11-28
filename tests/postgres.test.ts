@@ -1,11 +1,14 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,beforeAll,afterAll} from 'vitest';
 import {Database} from '../packages/core/db.js';
 import {crew} from './fixtures.js';
 import {reserve} from '../packages/ai/crew.js';
 import {reserveTokens,settleTokens,tokenBalance,setAiTestingAccess,aiCreditAccess} from '../packages/core/tokens.js';
 import {paperControl,mutatePaper,readPaper} from '../packages/paper/account.js';
 import {archiveHour} from '../apps/worker/auditor.js';
+import {config} from '../packages/core/config.js';
 describe.skipIf(!process.env.HYPERHIVE_TEST_DATABASE_URL)('real Postgres coordination',()=>{
+ // These checks are about paid Token reservations, so the free AI window stays off here.
+ let trialHours=0;beforeAll(()=>{trialHours=config.AI_TRIAL_HOURS;Object.assign(config,{AI_TRIAL_HOURS:0});});afterAll(()=>{Object.assign(config,{AI_TRIAL_HOURS:trialHours});});
  it('reserves concurrent inference spend atomically and releases leadership',async()=>{
   const url=process.env.HYPERHIVE_TEST_DATABASE_URL!,a=await new Database(url).init(),b=await new Database(url).init();
   try{const c=await crew();await a.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[c.id,c.owner,c.account,JSON.stringify(c.policy),c.signature,Date.now()]);

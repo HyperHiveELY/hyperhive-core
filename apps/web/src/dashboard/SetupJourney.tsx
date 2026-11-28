@@ -48,7 +48,7 @@ export function CrewSetupJourney({api,cfg,onLaunch,ownerNeedsConnection,unlocked
  if(checks.some(c=>c.id==='paper'))return <section className="journey-card crew-activation" aria-label={uiText("Practice trading")}><div className="activation-next"><div><h2>{uiText("Your crew is set up for practice trading.")}</h2><p>{uiText("It trades 100 virtual USDC against live market data with real AI scouts, so you can see how it behaves before risking money. Mainnet trading stays blocked for this crew.")}</p></div><button className="primary" onClick={()=>onNavigate('trading')}>{uiText("Open practice trading")}<ArrowRight size={15}/></button></div></section>;
  const done=(id:string)=>checks.find(c=>c.id===id)?.ok===true;
  const ready=detail.readiness?.ready===true&&next==='start';
- const tasks=[{key:'fund',label:'Trading balance',done:done('funded')&&done('cap')},{key:'tokens',label:detail.readiness?.aiTestingExempt?'AI usage':'AI Tokens',done:done('tokens')},{key:'approve',label:'Trading access',done:done('agent')},{key:'start',label:'Start trading',done:!detail.crew.paused&&ready}];
+ const tasks=[{key:'fund',label:'Trading balance',done:done('funded')&&done('cap')},{key:'tokens',label:detail.readiness?.aiTestingExempt||detail.readiness?.aiTrial?.active?'AI usage':'AI Tokens',done:done('tokens')},{key:'approve',label:'Trading access',done:done('agent')},{key:'start',label:'Start trading',done:!detail.crew.paused&&ready}];
  const copy:Record<string,[string,string,string,()=>void]>={
   access:['Trading acknowledgment','','',onRefresh],
   fund:['Add your trading balance','Fund with USDC on Elysium. Relay delivers your trading balance to the crew on HyperCore.','Fund trading account',()=>onModal('fund')],

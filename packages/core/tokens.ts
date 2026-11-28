@@ -5,6 +5,7 @@ import {integrationSettings} from './integration-settings.js';
 import {info} from './venue.js';
 import {verifyCreditTransfer} from './elysium-checkout.js';
 import {Address} from './domain.js';
+import {config} from './config.js';
 
 // Integer accounting: 1,000 units = one Token; 1,000 Tokens = one USDC.
 export const TOKEN_UNITS_PER_USDC=1_000_000;
@@ -21,8 +22,15 @@ export async function tokenBalance(db:Sql,owner:string){const a=(await db.query<
 export async function aiTestingExempt(db:Sql,owner:string){
  return (await db.query<{enabled:boolean}>('SELECT enabled FROM ai_billing_exemptions WHERE owner=$1',[owner.toLowerCase()])).rows[0]?.enabled===true;
 }
-/** Check whether credits or a testing exemption permit a new inference reservation. */
-export async function aiCreditAccess(db:Sql,owner:string){return await aiTestingExempt(db,owner)||(await tokenBalance(db,owner)).available>0;}
+/** Report the owner's free AI window: AI_TRIAL_HOURS from their first AI reservation, and open until that first use. */
+export async function aiTrial(db:Sql,owner:string,now=Date.now()){
+ const hours=config.AI_TRIAL_HOURS;
+ const first=hours?(await db.query<{first:number|string|null}>('SELECT min(created_at) AS first FROM token_usage WHERE owner=$1',[owner])).rows[0]?.first:null;
+ const startedAt=first==null?null:Number(first),endsAt=startedAt==null?null:startedAt+hours*3600000;
+ return {hours,active:hours>0&&(endsAt==null||now<endsAt),startedAt,endsAt};
+}
+/** Check whether a testing exemption, the free AI window or credits permit a new inference reservation. */
+export async function aiCreditAccess(db:Sql,owner:string){return await aiTestingExempt(db,owner)||(await aiTrial(db,owner)).active||(await tokenBalance(db,owner)).available>0;}
 /** Persist the operator's explicit decision about an owner's testing exemption. */
 export async function setAiTestingAccess(db:Database,owner:string,enabled:boolean){
  const address=Address.parse(owner);if(address==='0x'+'0'.repeat(40))throw Error('Use a real owner wallet');
@@ -44,10 +52,11 @@ export async function lockTokenAccount(db:Sql,owner:string){
 /** Reserve credits for one inference request before calling the provider. */
 export async function reserveTokens(db:Sql,args:{id:string;owner:string;crewId:string;model:string;ceiling:number;markupBps:number}){
  if(!await meteringReady(db))throw Error('AI usage metering needs operator review; exits continue');
- const ceilingUnits=chargeUnits(args.ceiling,args.markupBps),exempt=await aiTestingExempt(db,args.owner),units=exempt?0:ceilingUnits,a=await lockTokenAccount(db,args.owner);
+ const ceilingUnits=chargeUnits(args.ceiling,args.markupBps),exempt=await aiTestingExempt(db,args.owner),trial=!exempt&&(await aiTrial(db,args.owner)).active,units=exempt||trial?0:ceilingUnits,a=await lockTokenAccount(db,args.owner);
  if(Number(a.available)<units)throw Error('Not enough Tokens for the next AI scan. Add Tokens; exits continue.');
  await db.query('UPDATE token_accounts SET available=available-$2,reserved=reserved+$2 WHERE owner=$1',[args.owner,units]);
- await db.query('INSERT INTO token_usage(id,owner,crew_id,model,reserved,markup_bps,created_at,billing_exempt,cost_ceiling_usd) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[args.id,args.owner,args.crewId,args.model,units,args.markupBps,Date.now(),exempt,args.ceiling]);
+ // Trial scans are unbilled like exempt ones; free_trial keeps them separate in usage reports.
+ await db.query('INSERT INTO token_usage(id,owner,crew_id,model,reserved,markup_bps,created_at,billing_exempt,cost_ceiling_usd,free_trial) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[args.id,args.owner,args.crewId,args.model,units,args.markupBps,Date.now(),exempt||trial,args.ceiling,trial]);
 }
 /** Settle a reserved usage record against measured cost and release unused credits. */
 export async function settleTokens(db:Database,id:string,costUsd:number|null,basis='catalog',alert?:string){

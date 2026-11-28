@@ -60,7 +60,8 @@ async function setup(){
  return {db,c,state,exchange,makeSigner,control,ai,enter,open:()=>open};
 }
 it('meters AI, signs an entry and both protections, recovers after restart, pauses and closes with a verifiable record',async()=>{
- const t=await setup();try{
+ // Scans in the free AI window charge nothing, so turn it off to see Tokens being spent. afterEach restores it.
+ Object.assign(config,{AI_TRIAL_HOURS:0});const t=await setup();try{
   const signer=t.makeSigner();const card=await t.enter(signer);
   expect((await t.db.query<any>('SELECT status FROM cards WHERE id=$1',[card.id])).rows[0].status).toBe('FILLED');
   expect((await tokenBalance(t.db,t.c.owner)).available).toBeLessThan(5000);

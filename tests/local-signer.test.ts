@@ -52,7 +52,8 @@ it('blocks Start for unfunded, unapproved or unhealthy crews while retaining Pau
  const {executionReadiness}=await import('../apps/api/readiness.js'),{createServer}=await import('../apps/api/server.js'),{controlMessage,hash}=await import('../packages/core/domain.js'),{wallet}=await import('./fixtures.js');
  let app:Awaited<ReturnType<typeof createServer>>|undefined;
  try{
-  Object.assign(config,localConfig,{LIVE_TRADING_ENABLED:'true'});
+  // No free AI window, so the Token check starts blocked until the owner holds Tokens.
+  Object.assign(config,localConfig,{LIVE_TRADING_ENABLED:'true',AI_TRIAL_HOURS:0});
   const keys=await LocalKeys.load(true,dir);vi.spyOn(LocalKeys,'load').mockResolvedValue(keys);vi.spyOn(keysModule,'pinnedLocalSigner').mockResolvedValue(keys.signer.address);
   vi.spyOn(secrets,'ppqKey').mockResolvedValue('test-key');vi.spyOn(secrets,'modelSettings').mockResolvedValue({scout:'openai/test',skeptic:'anthropic/test'});
   const c=await crew();await db.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[c.id,c.owner,c.account,JSON.stringify(c.policy),c.signature,c.created_at]);

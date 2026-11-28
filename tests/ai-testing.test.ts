@@ -2,12 +2,14 @@ import {beforeAll,afterAll,beforeEach,it,expect} from 'vitest';
 import {Database} from '../packages/core/db.js';
 import {aiTestingExempt,aiCreditAccess,setAiTestingAccess,reserveTokens,settleTokens,tokenBalance,meteringReady,recoverTokenReservations} from '../packages/core/tokens.js';
 import {reserve} from '../packages/ai/crew.js';
+import {config} from '../packages/core/config.js';
 import {crew} from './fixtures.js';
-let db:Database,c:Awaited<ReturnType<typeof crew>>;
+let db:Database,c:Awaited<ReturnType<typeof crew>>,trialHours:number;
 const other='0x'+'22'.repeat(20);
-beforeAll(async()=>{db=await new Database('memory').init();c=await crew();await db.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[c.id,c.owner,c.account,JSON.stringify(c.policy),c.signature,Date.now()]);});
+// Testing access is checked against paid billing, so the free AI window stays off in this file.
+beforeAll(async()=>{trialHours=config.AI_TRIAL_HOURS;Object.assign(config,{AI_TRIAL_HOURS:0});db=await new Database('memory').init();c=await crew();await db.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[c.id,c.owner,c.account,JSON.stringify(c.policy),c.signature,Date.now()]);});
 beforeEach(async()=>{for(const table of ['ai_billing_exemptions','token_usage','token_accounts','budgets','ai_metering_alerts'])await db.query('DELETE FROM '+table);});
-afterAll(async()=>db.close());
+afterAll(async()=>{Object.assign(config,{AI_TRIAL_HOURS:trialHours});await db.close();});
 const hold=(id:string,owner:string=c.owner)=>db.transaction(q=>reserveTokens(q,{id,owner,crewId:c.id,model:'test/scout',ceiling:.02,markupBps:2500}));
 it('is off by default, normalized by owner, and grants only a registered wallet',async()=>{
  expect(await aiCreditAccess(db,c.owner)).toBe(false);

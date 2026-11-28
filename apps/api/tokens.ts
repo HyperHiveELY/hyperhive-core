@@ -4,14 +4,14 @@ import {creditPaymentNonce} from '../../packages/core/elysium-checkout.js';
 import type {Hex} from 'viem';
 import type {Database} from '../../packages/core/db.js';
 import {integrationSettings,saveIntegrationSettings} from '../../packages/core/integration-settings.js';
-import {tokenPricing,tokenBalance,aiTestingExempt,meteringReady,createTokenInvoice,confirmTokenInvoice,receiverReady} from '../../packages/core/tokens.js';
+import {tokenPricing,tokenBalance,aiTestingExempt,aiTrial,meteringReady,createTokenInvoice,confirmTokenInvoice,receiverReady} from '../../packages/core/tokens.js';
 import {claimHiveDrop,hiveDropConfig,hiveDropStatus} from '../../packages/core/hive-drops.js';
 /** Install private usage, purchase and confirmation routes and operator-only metering settings. */
 export function registerTokens(app:FastifyInstance,db:Database,owner:(r:FastifyRequest)=>Promise<string>,local:(r:FastifyRequest)=>void){
  const dropLimit=app.createRateLimit({max:10,timeWindow:'1 minute'});
  /** Return public checkout readiness, purchase limits and the AI markup. */
  app.get('/api/tokens/pricing',async()=>({...await tokenPricing(),meteringReady:await meteringReady(db),hive:await hiveDropConfig()}));
- async function account(who:string){return {...await tokenBalance(db,who),hive:await hiveDropStatus(db,who),hiveDrops:(await db.query("SELECT week,units,created_at,'$HIVE holder drop' AS label FROM hive_drop_claims WHERE owner=$1 ORDER BY created_at DESC LIMIT 100",[who])).rows,testingExempt:await aiTestingExempt(db,who),invoices:(await db.query('SELECT * FROM token_invoices WHERE owner=$1 ORDER BY created_at DESC LIMIT 100',[who])).rows,usage:(await db.query('SELECT id,crew_id,model,reserved,charged,status,billing_exempt,cost_basis,created_at,finished_at FROM token_usage WHERE owner=$1 ORDER BY created_at DESC LIMIT 100',[who])).rows};}
+ async function account(who:string){return {...await tokenBalance(db,who),hive:await hiveDropStatus(db,who),hiveDrops:(await db.query("SELECT week,units,created_at,'$HIVE holder drop' AS label FROM hive_drop_claims WHERE owner=$1 ORDER BY created_at DESC LIMIT 100",[who])).rows,testingExempt:await aiTestingExempt(db,who),trial:await aiTrial(db,who),invoices:(await db.query('SELECT * FROM token_invoices WHERE owner=$1 ORDER BY created_at DESC LIMIT 100',[who])).rows,usage:(await db.query('SELECT id,crew_id,model,reserved,charged,status,billing_exempt,free_trial,cost_basis,created_at,finished_at FROM token_usage WHERE owner=$1 ORDER BY created_at DESC LIMIT 100',[who])).rows};}
  /** Read the owner's private credit balance, invoices and usage history. */
  app.get('/api/tokens',async req=>{
   const who=await owner(req);

@@ -53,6 +53,7 @@ CREATE INDEX IF NOT EXISTS token_invoices_owner ON token_invoices(owner,created_
 CREATE TABLE IF NOT EXISTS token_usage(id text PRIMARY KEY,owner text NOT NULL,crew_id text NOT NULL,model text NOT NULL,reserved bigint NOT NULL,charged bigint NOT NULL DEFAULT 0,markup_bps integer NOT NULL,status text NOT NULL DEFAULT 'RESERVED',cost_usd numeric,cost_basis text,created_at double precision NOT NULL,finished_at double precision);
 ALTER TABLE token_usage ADD COLUMN IF NOT EXISTS billing_exempt boolean NOT NULL DEFAULT false;
 ALTER TABLE token_usage ADD COLUMN IF NOT EXISTS cost_ceiling_usd numeric;
+ALTER TABLE token_usage ADD COLUMN IF NOT EXISTS free_trial boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS token_usage_owner ON token_usage(owner,created_at);
 CREATE TABLE IF NOT EXISTS ai_metering_alerts(id text PRIMARY KEY,reason text NOT NULL,created_at double precision NOT NULL,resolved_at double precision);
 CREATE TABLE IF NOT EXISTS crews(id text PRIMARY KEY,owner text NOT NULL,account text UNIQUE NOT NULL,policy jsonb NOT NULL,signature text NOT NULL,paused boolean NOT NULL DEFAULT true,created_at double precision NOT NULL,paid_until double precision NOT NULL DEFAULT 0,broken_since double precision);

@@ -11,7 +11,7 @@ import {accountState,info} from '../../packages/core/venue.js';
 import {verifyLocalIdentity,type LocalIdentity} from '../../packages/core/local-identity.js';
 import {pinnedLocalSigner} from '../signer/local-keys.js';
 import {ppqKey} from '../../packages/core/secrets.js';
-import {aiCreditAccess,aiTestingExempt,meteringReady} from '../../packages/core/tokens.js';
+import {aiCreditAccess,aiTestingExempt,aiTrial,meteringReady} from '../../packages/core/tokens.js';
 /** Evaluate signed policy, signer, funding, agent, journal and metering prerequisites for entry. */
 export async function executionReadiness(db:Database,crew:Crew,state:Awaited<ReturnType<typeof accountState>>,agents:Awaited<ReturnType<typeof info.extraAgents>>){
  const local=localMode();
@@ -41,8 +41,8 @@ export async function executionReadiness(db:Database,crew:Crew,state:Awaited<Ret
   {id:'record',label:'Execution record is intact',ok:!crew.broken_since},
  ];
  if((await db.query('SELECT crew_id FROM paper_accounts WHERE crew_id=$1',[crew.id])).rows.length)checks.push({id:'paper',label:'Paper testing enabled; mainnet starts blocked for this crew',ok:false});
- const testingExempt=await aiTestingExempt(db,crew.owner);
- checks.push({id:'tokens',label:testingExempt?'AI testing access enabled · no Tokens needed':'Tokens are available for AI scans',ok:await aiCreditAccess(db,crew.owner)});
+ const testingExempt=await aiTestingExempt(db,crew.owner),trial=await aiTrial(db,crew.owner);
+ checks.push({id:'tokens',label:testingExempt?'AI testing access enabled · no Tokens needed':trial.active&&trial.endsAt!=null?`Free AI until ${new Date(trial.endsAt).toISOString().slice(0,16).replace('T',' ')} UTC · no Tokens needed`:trial.active?`Free AI for your first ${trial.hours} hours of scans · no Tokens needed`:'Tokens are available for AI scans',ok:await aiCreditAccess(db,crew.owner)});
  checks.push({id:'metering',label:'AI usage metering is ready',ok:await meteringReady(db)});
- return {aiTestingExempt:testingExempt,mode:local?'local':'phala',ready:checks.every(c=>c.ok),checks};
+ return {aiTestingExempt:testingExempt,aiTrial:trial,mode:local?'local':'phala',ready:checks.every(c=>c.ok),checks};
 }

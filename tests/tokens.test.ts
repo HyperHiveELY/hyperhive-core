@@ -1,13 +1,15 @@
 import {beforeAll,afterAll,it,expect} from 'vitest';
 import {Database} from '../packages/core/db.js';
-import {createTokenInvoice,confirmTokenInvoice,matchesTokenPayment,tokenBalance,reserveTokens,settleTokens,recoverTokenReservations,meteringReady,chargeUnits} from '../packages/core/tokens.js';
+import {createTokenInvoice,confirmTokenInvoice,matchesTokenPayment,tokenBalance,reserveTokens,settleTokens,recoverTokenReservations,meteringReady,chargeUnits,aiTrial,aiCreditAccess} from '../packages/core/tokens.js';
+import {config} from '../packages/core/config.js';
 import {reserve} from '../packages/ai/crew.js';
 import {usageCost,type Model} from '../packages/ai/models.js';
 import {crew} from './fixtures.js';
-let db:Database;
+let db:Database,trialHours:number;
 const owner='0x'+'11'.repeat(20),merchant='0x'+'22'.repeat(20),other='0x'+'33'.repeat(20),time=1800000000000;
 const hash=(n:number)=>'0x'+n.toString(16).padStart(64,'0');
-beforeAll(async()=>{db=await new Database('memory').init();});afterAll(async()=>db.close());
+// The paid-billing tests use owners with no prior usage, so the free AI window stays off unless a test opens it.
+beforeAll(async()=>{trialHours=config.AI_TRIAL_HOURS;Object.assign(config,{AI_TRIAL_HOURS:0});db=await new Database('memory').init();});afterAll(async()=>{Object.assign(config,{AI_TRIAL_HOURS:trialHours});await db.close();});
 const transfer=(i:any,tx=hash(1))=>({time:Number(i.created_at)+1000,hash:tx,delta:{type:'internalTransfer',user:i.owner,destination:i.pay_to,usdc:i.amount,fee:'0'}} as any);
 it('reuses a pending checkout and validates amount and recipient',async()=>{
  const a=await createTokenInvoice(db,owner,25,merchant,time),b=await createTokenInvoice(db,owner,25,merchant,time+1);expect(b.id).toBe(a.id);
@@ -54,6 +56,31 @@ it('rolls back both daily and Token reservations when credit is insufficient',as
  await expect(reserve(db,c,.01,{model:'test/scout',markupBps:2500})).rejects.toThrow('Not enough Tokens');
  expect((await db.query('SELECT id FROM budgets WHERE crew_id=$1',[c.id])).rows).toHaveLength(0);
 });
+// Trial tests run before the metering tests, whose open operator review would block new reservations.
+const newcomer='0x'+'44'.repeat(20),buyer='0x'+'55'.repeat(20),fresh='0x'+'66'.repeat(20),hour=3600000;
+const scan=(owner:string,id:string)=>db.transaction(q=>reserveTokens(q,{id,owner,crewId:'any',model:'test/scout',ceiling:.01,markupBps:2500}));
+const usage=async(id:string)=>{const u=(await db.query<any>('SELECT * FROM token_usage WHERE id=$1',[id])).rows[0];return {...u,reserved:Number(u.reserved),charged:Number(u.charged)};};
+const withTrial=(run:()=>Promise<void>)=>async()=>{Object.assign(config,{AI_TRIAL_HOURS:24});try{await run();}finally{Object.assign(config,{AI_TRIAL_HOURS:0});}};
+it('gives a new owner free AI for 24 hours from the first reservation',withTrial(async()=>{
+ expect(await aiTrial(db,newcomer)).toEqual({hours:24,active:true,startedAt:null,endsAt:null});expect(await aiCreditAccess(db,newcomer)).toBe(true);
+ await scan(newcomer,'trial');expect(await usage('trial')).toMatchObject({reserved:0,billing_exempt:true,free_trial:true});
+ await settleTokens(db,'trial',.01);expect(await tokenBalance(db,newcomer)).toEqual({available:0,reserved:0});expect((await usage('trial')).charged).toBe(0);
+ const started=(await usage('trial')).created_at,t=await aiTrial(db,newcomer);expect(t).toEqual({hours:24,active:true,startedAt:started,endsAt:started+24*hour});
+ expect((await aiTrial(db,newcomer,t.endsAt!-1)).active).toBe(true);expect((await aiTrial(db,newcomer,t.endsAt!)).active).toBe(false);
+}));
+it('requires Tokens again once the free AI window has passed',withTrial(async()=>{
+ await db.query('UPDATE token_usage SET created_at=$2 WHERE owner=$1',[newcomer,Date.now()-25*hour]);
+ expect(await aiCreditAccess(db,newcomer)).toBe(false);await expect(scan(newcomer,'trial-expired')).rejects.toThrow('Not enough Tokens');
+}));
+it('leaves purchased Tokens unspent during the free AI window',withTrial(async()=>{
+ await db.query('INSERT INTO token_accounts(owner) VALUES($1)',[buyer]);await db.query('UPDATE token_accounts SET available=20000 WHERE owner=$1',[buyer]);
+ await scan(buyer,'trial-paid');expect(await tokenBalance(db,buyer)).toEqual({available:20,reserved:0});
+ await settleTokens(db,'trial-paid',.008);expect(await tokenBalance(db,buyer)).toEqual({available:20,reserved:0});expect(await usage('trial-paid')).toMatchObject({charged:0,free_trial:true});
+}));
+it('turns the free AI window off at zero hours',withTrial(async()=>{
+ expect(await aiCreditAccess(db,fresh)).toBe(true);Object.assign(config,{AI_TRIAL_HOURS:0});
+ expect(await aiCreditAccess(db,fresh)).toBe(false);await expect(scan(fresh,'trial-off')).rejects.toThrow('Not enough Tokens');
+}));
 it('caps a charge at the reserved maximum and stops further inference after a metering overrun',async()=>{
  await db.transaction(q=>reserveTokens(q,{id:'overrun',owner,crewId:'any',model:'test/scout',ceiling:.01,markupBps:2500}));
  const before=(await tokenBalance(db,owner)).available;await settleTokens(db,'overrun',.05);

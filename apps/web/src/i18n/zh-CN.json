@@ -3113,5 +3113,9 @@
   "5 USDC on Elysium buys 5,000 AI credits. Your wallet shows the HYPE network fee.": "在 Elysium 上支付 5 USDC 可获得 5,000 个 AI 点数。钱包会显示所需的 HYPE 网络费。",
   "Pay 5 USDC": "支付 5 USDC",
   "Creating your crew downloads its encrypted backup. Keep the file and password. Trading losses can exceed your risk budget.": "创建团队时会下载加密备份。请妥善保存文件和密码。交易亏损可能超过风险预算。",
-  "Reconnect your wallet to create a crew with your starter settings.": "重新连接钱包，即可使用初始设置创建团队。"
+  "Reconnect your wallet to create a crew with your starter settings.": "重新连接钱包，即可使用初始设置创建团队。",
+  "AI scans are free for the first": "使用 AI 的前",
+  "hours of AI use.": "小时内，AI 扫描免费。",
+  "Your free window ends": "你的免费时段截至",
+  "Your free window starts with your first scan.": "免费时段从你的首次扫描开始计算。"
 }
