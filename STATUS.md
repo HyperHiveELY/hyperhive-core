@@ -4,7 +4,7 @@ Checked 28 Nov 2026, 13:00 UTC, against the live API, Kinetiq Elysium (chain 999
 
 ## In one paragraph
 
-The public tools on hyperhive.tech are live: the AI scanner, the wallet check, auto exits and the $HIVE holder drop. Crew trading on Hyperliquid mainnet is still in studio validation. **No live crew trade has been published yet**: the public record list has no slips and no fills, and no crew is registered on-chain. Hourly slip roots were anchored on Elysium from 27 Nov 2026 21:00 UTC to 28 Nov 2026 03:00 UTC and then stopped because the posting wallet ran low on gas. The Auditor role is not wired yet, and no third-party security audit has been done.
+The public tools on hyperhive.tech are live: the AI scanner, the wallet check, auto exits and the $HIVE holder drop. Crew trading on Hyperliquid mainnet is still in studio validation. **No live crew trade has been published yet**: the public record list has no slips and no fills, and no crew is registered on-chain. Hourly slip roots have been anchored on Elysium since 27 Nov 2026 21:00 UTC. Posting paused from 04:05 to about 15:00 UTC on 28 Nov while the posting wallet was low on gas; the missed hours were posted once it was refilled. The Auditor role is not wired yet, and no third-party security audit has been done.
 
 ## What is live, what is simulated, what is not done
 
@@ -14,7 +14,7 @@ The public tools on hyperhive.tech are live: the AI scanner, the wallet check, a
 | Trade builder | **Interface live.** Live orders from it wait for a hosted signer update | The API refuses live builder orders until trade-card signing is configured on the signer. |
 | Live crew trades | **None yet** | Public records: 0 slips, 0 fills. Public crew registry: 1 crew, not started. On-chain crew roster (`SlipRoot.crewCount()`): 0. A crew is registered on-chain before its first hosted entry. |
 | Hosted signer | **Running** on Phala (Intel TDX), mode `phala` | `/api/ready` reports the signer up. Published measurement `0x94159f04436175c922d4975791ef15e7ef085b76a6919ed4bca720f323dd76ad`. Independent quote verification: `npm run verify:signer` (see AGENT-PERMISSIONS.md). |
-| Hourly slip roots | **Stopped since 28 Nov 04:05 UTC.** Anchored for hours 27 Nov 21:00 to 28 Nov 03:00 UTC, all empty (0 slips) | `SlipRoot.lastHour()` = 03:00 UTC hour, posted 04:05 UTC. Poster `0x2397c78dD344F119566AC50c5F311f2453Cf8977` holds about 0.00008 HYPE on Elysium. [TEAM] Top up the poster and confirm posting resumes. |
+| Hourly slip roots | **Anchored hourly** since the 27 Nov 21:00 UTC hour, all empty so far (0 slips). Paused 28 Nov 04:05 to about 15:00 UTC while the poster was low on gas; the missed hours were then posted | `SlipRoot.lastHour()` read 28 Nov 14:00 UTC at 15:25 UTC. Poster `0x2397c78dD344F119566AC50c5F311f2453Cf8977` holds about 0.44 HYPE on Elysium, about 0.0008 HYPE a day at current gas |
 | Auditor | **Not yet wired** | `SlipRoot.auditor()` = `0x0000000000000000000000000000000000000000`. `setAuditor` is a one-time owner call through the governance timelock; Auditor bonds are a later step. Until then records are "not audited". |
 | Paper crews and the walkthrough | **Simulated** | Paper money and example screens. They prove nothing about real fills. |
 | External security audit | **Not done** | Scope to book: [SECURITY.md](SECURITY.md#external-security-review). HyperHive Auditors check trade records; they are not a security audit. |

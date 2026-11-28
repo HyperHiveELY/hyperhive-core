@@ -81,7 +81,7 @@ Inside the [workspace](https://hyperhive.tech/dashboard) you also get the **trad
 | 🟢 | Website, AI scanner, wallet check, auto exits, $HIVE drop | Live |
 | 🟢 | Hosted signer | Running on Phala (Intel TDX) |
 | 🟡 | Trade builder | Paper trades live; live orders wait for the next signer update |
-| 🟡 | Hourly slip roots | Anchored on Elysium from 27 Nov 21:00 UTC; paused since 28 Nov 04:05 UTC until the poster wallet is refilled |
+| 🟢 | Hourly slip roots | Anchored on Elysium every hour since 27 Nov 21:00 UTC |
 | 🟡 | Crews | Studio validation. No live crew trade published yet |
 | ⚪ | Auditor | Not yet wired |
 | ⚪ | External security review | Not yet done. Scope in [SECURITY.md](SECURITY.md) |
