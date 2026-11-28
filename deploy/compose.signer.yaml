@@ -1,35 +1,34 @@
-# Phala dstack CVM only. Use an immutable sha256 image digest and approve the
-# resulting compose measurement through dstack KMS before releasing live keys.
-services:
-  signer:
-    image: ${HYPERHIVE_IMAGE:?Set a registry image digest}
-    restart: unless-stopped
-    command: ["npm", "run", "signer"]
-    environment:
-      NODE_ENV: production
-      SIGNER_MODE: phala
-      DATABASE_URL: ${DATABASE_URL:?Set TLS Postgres URL}
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set HTTPS origin}
-      INTEGRATION_SETTINGS: ${INTEGRATION_SETTINGS:?Set exported public integration settings}
-      ROOT_CONTRACT: ${ROOT_CONTRACT:?Set SlipRoot contract}
-      ELYSIUM_RPC: ${ELYSIUM_RPC:?Set production Elysium RPC}
-      MEASUREMENT_HASH: ${MEASUREMENT_HASH:?Set independently verified measurement}
-      # The key service the signer must be bound to (dstack key_provider_info). Use the on-chain KMS or a
-      # post-rotation KMS; the signer refuses to derive keys from any other.
-      KMS_KEY_PROVIDER: ${KMS_KEY_PROVIDER:?Set the approved key service}
-      # Address of the worker's card key. The signer executes only cards this key signed.
-      CARD_SIGNER_ADDRESS: ${CARD_SIGNER_ADDRESS:?Set the worker card signer address}
-      LIVE_TRADING_ENABLED: ${LIVE_TRADING_ENABLED:-false}
-      DSTACK_SOCKET: /var/run/dstack.sock
-    volumes:
-      - /var/run/dstack.sock:/var/run/dstack.sock
-    read_only: true
-    tmpfs: ["/tmp"]
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    healthcheck:
-      test: ["CMD", "node", "--import", "tsx", "scripts/service-health.ts", "signer"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
+{
+  "services": {
+    "signer": {
+      "image": "{{imageDigest}}",
+      "restart": "unless-stopped",
+      "command": ["npm", "run", "signer"],
+      "environment": {
+        "NODE_ENV": "production",
+        "SIGNER_MODE": "phala",
+        "DATABASE_URL": "${DATABASE_URL:?Set encrypted database connection}",
+        "PUBLIC_ORIGIN": "{{publicOrigin}}",
+        "ROOT_CONTRACT": "{{rootContract}}",
+        "ELYSIUM_RPC": "{{rpcUrl}}",
+        "KMS_KEY_PROVIDER": "{{keyProviderInfo}}",
+        "CARD_SIGNER_ADDRESS": "{{cardSignerAddress}}",
+        "LIVE_TRADING_ENABLED": "{{liveTradingEnabled}}",
+        "INTEGRATION_SETTINGS": "{{integrationSettings}}",
+        "DSTACK_SOCKET": "/var/run/dstack.sock"
+      },
+      "volumes": ["/var/run/dstack.sock:/var/run/dstack.sock"],
+      "read_only": true,
+      "tmpfs": ["/tmp"],
+      "cap_drop": ["ALL"],
+      "security_opt": ["no-new-privileges:true"],
+      "healthcheck": {
+        "test": ["CMD", "node", "--import", "tsx", "scripts/service-health.ts", "signer"],
+        "interval": "30s",
+        "timeout": "10s",
+        "retries": 3,
+        "start_period": "60s"
+      }
+    }
+  }
+}

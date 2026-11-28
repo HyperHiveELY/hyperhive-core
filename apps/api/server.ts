@@ -9,6 +9,7 @@ import {registerTrades} from './trades.js';
 import {registerTokens} from './tokens.js';
 import {registerExits} from './exits.js';
 import {registerHosting} from './hosting.js';
+import {registerSignerIdentity} from './signer-identity.js';
 import {registerWalletCheck,walletCheckRequestLog} from './wallet-check.js';
 import {registerIntegrations} from './integrations.js';
 import {integrationSettings} from '../../packages/core/integration-settings.js';
@@ -28,7 +29,8 @@ import { config } from '../../packages/core/config.js';
 import { Address,Signature,Policy,verifyPolicy,controlMessage,hash,subscriptionKey,type Crew } from '../../packages/core/domain.js';
 import { markets,info,accountState } from '../../packages/core/venue.js';
 import { ppqKey,savePpq,saveModels,modelSettings } from '../../packages/core/secrets.js';
-import { cachedRecord } from './records.js';
+import { cachedRecord,archiveRoots } from './records.js';
+import type {ArchiveRoot} from '../../packages/core/archive-status.js';
 import { verifyRecord } from '../worker/auditor.js';
 import {catalog,validateModels} from '../../packages/ai/models.js';
 import {verifyAttestation,type Identity} from '../../packages/core/attestation.js';
@@ -177,13 +179,13 @@ export async function createServer(db:Database){
   /** Return public reconciliation status and observed metrics for one crew. */
   app.get<{Params:{id:string}}>('/api/records/:id',async(req)=>cachedRecord(db,z.string().uuid().parse(req.params.id)));
   /** Export signed public intents, published identity and recent archived roots. */
-  app.get<{Params:{id:string}}>('/api/records/:id/slips',async(req)=>({slips:(await db.query('SELECT * FROM slips WHERE crew_id=$1 ORDER BY seq',[req.params.id])).rows,identity:(await db.query('SELECT * FROM identities WHERE crew_id=$1',[req.params.id])).rows[0]??null,roots:(await db.query('SELECT * FROM roots ORDER BY hour DESC LIMIT 168')).rows}));
+  app.get<{Params:{id:string}}>('/api/records/:id/slips',async(req)=>({slips:(await db.query('SELECT * FROM slips WHERE crew_id=$1 ORDER BY seq',[req.params.id])).rows,identity:(await db.query('SELECT * FROM identities WHERE crew_id=$1',[req.params.id])).rows[0]??null,roots:await archiveRoots((await db.query<ArchiveRoot>('SELECT * FROM roots ORDER BY hour DESC LIMIT 168')).rows)}));
   /** List public fill classifications for a single crew in time order. */
   app.get<{Params:{id:string}}>('/api/records/:id/fills',async(req)=>({fills:(await db.query('SELECT * FROM fills WHERE crew_id=$1 ORDER BY created_at',[req.params.id])).rows}));
   /** Return the completed or current hour's signed slips and recorded root. */
   app.get<{Params:{hour:string}}>('/api/archive/hours/:hour',async(req)=>{
     const hour=z.coerce.number().int().positive().max(Math.floor(Date.now()/3600000)).parse(req.params.hour);
-    return {hour,slips:(await db.query('SELECT * FROM slips WHERE created_at >= $1 AND created_at < $2 ORDER BY digest',[hour*3600000,(hour+1)*3600000])).rows,root:(await db.query('SELECT * FROM roots WHERE hour=$1',[hour])).rows[0]??null};
+    return {hour,slips:(await db.query('SELECT * FROM slips WHERE created_at >= $1 AND created_at < $2 ORDER BY digest',[hour*3600000,(hour+1)*3600000])).rows,root:(await archiveRoots((await db.query<ArchiveRoot>('SELECT * FROM roots WHERE hour=$1',[hour])).rows))[0]??null};
   });
   /** List recent public crew records and their reconciliation status. */
   app.get('/api/records',async()=>({records:await Promise.all((await db.query<{id:string}>('SELECT id FROM crews ORDER BY created_at LIMIT 100')).rows.map(c=>cachedRecord(db,c.id)))}));
@@ -199,6 +201,7 @@ export async function createServer(db:Database){
   registerPaidVerification(app,db,owner);
   registerIntegrations(app,db,owner,local);
   registerHosting(app,local);
+  registerSignerIdentity(app,db);
   registerWalletCheck(app);
   /** Return a rate-limited API error for unknown paths. */
   app.get('/api/*',async(_req,reply)=>reply.code(404).send({error:'Not found'}));

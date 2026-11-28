@@ -1,8 +1,8 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {crew} from './fixtures.js';
-const h=vi.hoisted(()=>({release:vi.fn(),close:vi.fn(),lock:vi.fn(),query:vi.fn(),heartbeat:vi.fn(),event:vi.fn(),tick:vi.fn(),signerInit:vi.fn(),paperTick:vi.fn(),drain:vi.fn(),mutation:vi.fn(),archive:vi.fn(),audit:vi.fn(),metrics:vi.fn(),think:vi.fn(),recover:vi.fn(),marketList:vi.fn(),snapshot:vi.fn(),telegram:vi.fn(),listen:vi.fn(),apiClose:vi.fn()}));
+const h=vi.hoisted(()=>({release:vi.fn(),close:vi.fn(),lock:vi.fn(),query:vi.fn(),heartbeat:vi.fn(),event:vi.fn(),tick:vi.fn(),signerInit:vi.fn(),publishIdentity:vi.fn(),paperTick:vi.fn(),drain:vi.fn(),mutation:vi.fn(),archive:vi.fn(),audit:vi.fn(),metrics:vi.fn(),think:vi.fn(),recover:vi.fn(),marketList:vi.fn(),snapshot:vi.fn(),telegram:vi.fn(),listen:vi.fn(),apiClose:vi.fn()}));
 vi.mock('../packages/core/db.js',()=>({Database:class{async init(){return this}lock=h.lock;query=h.query;close=h.close},event:h.event,heartbeat:h.heartbeat}));
-vi.mock('../apps/signer/engine.js',()=>({Signer:class{init=h.signerInit;tick=h.tick}}));
+vi.mock('../apps/signer/engine.js',()=>({Signer:class{init=h.signerInit;tick=h.tick;publishIdentity=h.publishIdentity}}));
 vi.mock('../packages/paper/engine.js',()=>({PaperEngine:class{tick=h.paperTick;drain=h.drain}}));
 vi.mock('../packages/paper/account.js',()=>({mutatePaper:h.mutation}));
 vi.mock('../packages/core/telegram.js',()=>({telegramTick:h.telegram}));
@@ -16,7 +16,7 @@ vi.mock('../packages/core/venue.js',()=>({markets:h.marketList,snapshot:h.snapsh
 vi.mock('../apps/api/server.js',()=>({createServer:async()=>({listen:h.listen,close:h.apiClose})}));
 let stop:()=>unknown;
 beforeEach(()=>{
- vi.resetModules();vi.resetAllMocks();h.lock.mockResolvedValue(h.release);
+ vi.resetModules();vi.resetAllMocks();h.lock.mockResolvedValue(h.release);h.publishIdentity.mockResolvedValue(undefined);
  stop=()=>{throw Error('Missing shutdown handler')};
  const on=process.on.bind(process);
  vi.spyOn(process,'on').mockImplementation(((name:string,fn:()=>void)=>{
@@ -28,7 +28,7 @@ beforeEach(()=>{
 afterEach(()=>vi.restoreAllMocks());
 it('runs the signer under its advisory lock and drains on stop',async()=>{
  h.tick.mockImplementation(async()=>stop());
- await import('../apps/signer/main.js');expect(h.lock).toHaveBeenCalledWith('hyperhive/signer');expect(h.signerInit).toHaveBeenCalledOnce();expect(h.tick).toHaveBeenCalledOnce();expect(h.release).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();
+ await import('../apps/signer/main.js');expect(h.lock).toHaveBeenCalledWith('hyperhive/signer');expect(h.signerInit).toHaveBeenCalledOnce();expect(h.publishIdentity).toHaveBeenCalledOnce();expect(h.tick).toHaveBeenCalledOnce();expect(h.release).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();
 });
 it('persists a paper tick failure and drains the worker',async()=>{
  const c=await crew();h.query.mockResolvedValue({rows:[c]});h.paperTick.mockImplementation(async()=>{stop();throw Error('feed delayed')});
@@ -56,4 +56,18 @@ it('listens on the configured API address and closes both resources on shutdown'
  const exit=vi.spyOn(process,'exit').mockImplementation((()=>{}) as typeof process.exit);
  await import('../apps/api/main.js');expect(h.listen).toHaveBeenCalledOnce();await stop();
  expect(h.apiClose).toHaveBeenCalledOnce();expect(h.close).toHaveBeenCalledOnce();expect(exit).toHaveBeenCalledWith(0);
+});
+
+it('refreshes signer identity hourly without blocking ticks or overlapping refreshes',async()=>{
+ vi.useFakeTimers();
+ let finishIdentity!:()=>void,finishTick!:()=>void;
+ h.publishIdentity.mockImplementationOnce(()=>new Promise<void>(resolve=>{finishIdentity=resolve;}));
+ h.tick.mockImplementation(()=>new Promise<void>(resolve=>{finishTick=resolve;}));
+ const running=import('../apps/signer/main.js');
+ try{
+  await vi.waitFor(()=>expect(h.tick).toHaveBeenCalledOnce());
+  await vi.advanceTimersByTimeAsync(3600000);expect(h.publishIdentity).toHaveBeenCalledOnce();
+  finishIdentity();await vi.advanceTimersByTimeAsync(3600000);expect(h.publishIdentity).toHaveBeenCalledTimes(2);
+  stop();finishTick();await running;expect(h.release).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
+ }finally{vi.useRealTimers();}
 });

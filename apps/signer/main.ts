@@ -17,4 +17,15 @@ let wake:()=>void=()=>{};
 function shutdown(){stopped=true;wake();}
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
 async function idle(){if(stopped)return;await new Promise<void>(resolve=>{const timer=setTimeout(resolve,5000);wake=()=>{clearTimeout(timer);resolve();};});wake=()=>{};}
-try{await signer.init();while(!stopped){await signer.tick();await idle();}}finally{await release();await db.close();tunnel?.close();}
+let identityTimer:ReturnType<typeof setInterval>|undefined,identityJob:Promise<void>|undefined;
+function refreshIdentity(){
+  if(!identityJob)identityJob=signer.publishIdentity().finally(()=>{identityJob=undefined;});
+}
+try{
+  await signer.init();refreshIdentity();
+  identityTimer=setInterval(refreshIdentity,3600000);
+  while(!stopped){await signer.tick();await idle();}
+}finally{
+  clearInterval(identityTimer);await identityJob;
+  await release();await db.close();tunnel?.close();
+}

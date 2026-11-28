@@ -1,4 +1,4 @@
-import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
+import {beforeAll,afterAll,beforeEach,afterEach,it,expect,vi} from 'vitest';
 import Fastify from 'fastify';
 import {Database} from '../packages/core/db.js';
 import {CURATED_MODELS,modelChoices,selectedPair,modelQuote,crewModels} from '../packages/ai/crew-models.js';
@@ -17,7 +17,8 @@ const path='/api/crews/a/models';
 const post=(body:unknown,who=owner)=>app.inject({url:path,method:'POST',headers:{'x-owner':who},payload:body as any});
 beforeAll(async()=>{db=await new Database('memory').init();registerCrewModels(app,db,async req=>{const who=req.headers['x-owner'];if(!who)throw Object.assign(Error('Connect wallet'),{statusCode:401});return String(who);});for(const [id,who] of [['a',owner],['b',other]])await db.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[id,who,who,JSON.stringify({name:id,plan:'crew'}),'test',Date.now()]);});
 afterAll(async()=>{await app.close();await db.close();});
-beforeEach(()=>{vi.restoreAllMocks();vi.spyOn(models,'catalog').mockResolvedValue(available);vi.spyOn(secrets,'modelSettings').mockResolvedValue(defaults);vi.spyOn(secrets,'ppqKey').mockResolvedValue('test-only');vi.spyOn(settings,'integrationSettings').mockResolvedValue({aiMarkupBps:1500} as any);});
+afterEach(()=>vi.unstubAllGlobals());
+beforeEach(()=>{vi.restoreAllMocks();vi.stubGlobal('fetch',vi.fn(async(url:unknown)=>{expect(String(url)).toBe('https://api.ppq.ai/v1/models');return Response.json({data:available});}));vi.spyOn(models,'catalog').mockResolvedValue(available);vi.spyOn(secrets,'modelSettings').mockResolvedValue(defaults);vi.spyOn(secrets,'ppqKey').mockResolvedValue('test-only');vi.spyOn(settings,'integrationSettings').mockResolvedValue({aiMarkupBps:1500} as any);});
 it('curates only known schema-capable models with finite rates and includes service pricing',()=>{
  expect(modelChoices([...available,{...available[0],id:'random/new-model'}],1500)).toHaveLength(6);
  const choices=modelChoices(available,1500);expect(choices[0].exampleTokens).toBeCloseTo(.828);expect(choices[0].inputRate).toBeCloseTo(.115);

@@ -1,5 +1,10 @@
 [
   {
+    "source": "apps/api/signer-identity.ts",
+    "method": "GET",
+    "url": "/api/signer/identity"
+  },
+  {
     "source": "apps/api/wallet-check.ts",
     "method": "GET",
     "url": "/api/wallet-check/:address"

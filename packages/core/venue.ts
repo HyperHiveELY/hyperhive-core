@@ -1,7 +1,9 @@
 import { InfoClient, HttpTransport } from '@nktkas/hyperliquid';
 import { atr, type Candle } from '../eko/indicators.js';
 import type { Snapshot } from './domain.js';
-export const transport=new HttpTransport({isTestnet:false,timeout:15000});
+import {isTestnet} from './config.js';
+// The signer shares this transport; the SDK also takes its signing network from it.
+export const transport=new HttpTransport({isTestnet,timeout:15000});
 export const info=new InfoClient({transport});
 let cached:{at:number;data:Awaited<ReturnType<typeof info.metaAndAssetCtxs>>}|undefined;
 async function universe(){

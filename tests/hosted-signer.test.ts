@@ -42,3 +42,17 @@ it('refuses to derive keys when dstack reports a different key service',async()=
  h.details.mockResolvedValue({tcb_info:tcb,compose_hash:'fixture',key_provider_info:'{"name":"kms","id":"legacy"}'});h.key.mockClear();
  try{await expect(signer.init()).rejects.toThrow('key provider');expect(h.key).not.toHaveBeenCalled();}finally{await db.close();}
 });
+
+it('requires active registry approval before deriving keys when the compose has no measurement pin',async()=>{
+ const db=await new Database('memory').init(),tcb={mrtd:'00',rtmr0:'01',rtmr1:'02',rtmr2:'03',rtmr3:'04'};
+ const measurement=hash({...tcb,composeHash:'fixture'});
+ Object.assign(config,{SIGNER_MODE:'phala',DATABASE_URL:'memory',MEASUREMENT_HASH:undefined,ROOT_CONTRACT:wallet.address,KMS_KEY_PROVIDER:'demo-kms'});
+ h.details.mockResolvedValue({tcb_info:tcb,compose_hash:'fixture',key_provider_info:'demo-kms'});h.key.mockClear();
+ h.read.mockImplementation(async({functionName})=>functionName==='registry'?wallet.address:false);
+ try{
+  await expect(new Signer(db).init()).rejects.toThrow('not active');expect(h.key).not.toHaveBeenCalled();
+  h.read.mockImplementation(async({functionName,args})=>{if(functionName==='registry')return wallet.address;expect(args).toEqual([measurement]);return true;});
+  h.key.mockResolvedValue({key:hexToBytes(generatePrivateKey())});
+  await new Signer(db).init();expect(h.key).toHaveBeenCalledOnce();
+ }finally{await db.close();}
+});

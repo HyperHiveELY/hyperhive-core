@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS paper_events(id bigserial PRIMARY KEY,crew_id text NO
 CREATE INDEX IF NOT EXISTS paper_events_crew ON paper_events(crew_id,created_at);
 CREATE TABLE IF NOT EXISTS crew_models(crew_id text PRIMARY KEY REFERENCES crews(id),scout text NOT NULL,skeptic text NOT NULL,revision integer NOT NULL DEFAULT 1,updated_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS identities(crew_id text PRIMARY KEY REFERENCES crews(id),agent text NOT NULL,signer text NOT NULL,quote jsonb NOT NULL,generation integer NOT NULL,measurement text NOT NULL,updated_at double precision NOT NULL);
+CREATE TABLE IF NOT EXISTS signer_identities(signer text PRIMARY KEY,body jsonb NOT NULL,issued_at double precision NOT NULL);
+CREATE INDEX IF NOT EXISTS signer_identities_latest ON signer_identities(issued_at DESC);
 CREATE TABLE IF NOT EXISTS auth_nonces(nonce text PRIMARY KEY,owner text NOT NULL,expires_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY,owner text NOT NULL,expires_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS auto_exit_events(owner text NOT NULL,oid bigint NOT NULL,coin text NOT NULL,created_at double precision NOT NULL,PRIMARY KEY(owner,oid));

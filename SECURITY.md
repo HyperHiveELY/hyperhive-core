@@ -1,5 +1,20 @@
 # HyperHive security
 
+## External security review
+
+No third-party security audit has been done yet. HyperHive Auditors check trade records. They are **not a security audit** of the application, contracts or key handling. The Auditor role is not yet wired; see current status.
+
+Book an external security auditor for the following scope, in this priority order, before opening crews beyond studio validation:
+
+1. **Signer and key handling.** Key creation, persistence, release, rotation and revocation; TDX verification; permitted signing actions; host and database boundaries.
+2. **Stop and take-profit order logic.** Partial fills, failed brackets, retries, cancel/replace races, restart recovery and emergency exits.
+3. **Contracts.** Roles, timelocks, measurement registration, root sequencing, one-time Auditor wiring, bonds and accounting.
+4. **Record and proof pipeline.** Signed slips, fill matching, missing records, archive roots, replay resistance and independent verification.
+5. **API authentication and payments.** Sessions, ownership checks, request origins, rate limits, payment confirmation and duplicate settlement.
+6. **Web wallet handling.** Key storage, backups, signing prompts, account selection, recovery and browser code delivery.
+
+[TEAM] Add the review provider, agreed scope, source revision, dates, report and fix status when booked and completed. Internal tests and automated scans do not replace this review.
+
 ## Reporting and incident ownership
 
 HyperHive’s designated public disclosure channel is GitHub Private Vulnerability Reporting. On the official public HyperHive repository, open **Security and quality** and select **Report a vulnerability**. Send the affected version or commit, the impact and the minimum information maintainers need to investigate. Keep wallet backups, credentials and private keys out of the report. [Report privately on GitHub](https://github.com/HyperHiveELY/hyperhive-core/security/advisories/new)

@@ -19,3 +19,10 @@ export function minimumTransfer(snapshot:FundingSnapshot,crew:{owner:string;acco
  if(reviewed!==undefined && (plan.shortfall>0||!plan.transfer||String(plan.transfer)!==reviewed))throw Error('Your balance changed. Close this review and check the new amount.');
  return plan;
 }
+
+// A small buffer over the 12.50 one-times-leverage floor allows for order-size rounding.
+export function starterBridgeAmount(snapshot:FundingSnapshot,crew:Parameters<typeof minimumTransfer>[1]){
+ minimumTransfer(snapshot,crew);
+ // Relay quotes venue activation in the source debit. Request only the net balance shortfall.
+ return String(fundingPlan(snapshot,Math.min(13,crew.policy.maxAccountValue),crew.policy.maxAccountValue,false).topUp);
+}

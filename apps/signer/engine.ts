@@ -3,7 +3,8 @@ import {approvedPoster,rosterAbi} from '../../packages/core/crew-registry.js';
 import type {Sql} from '../../packages/core/db.js';
 import {CONTRACT_CHAIN_ID,contractChain} from '../../packages/core/chain.js';
 import {accessStatus} from '../../packages/core/access.js';
-import { ExchangeClient } from '@nktkas/hyperliquid';
+import {agentClient} from '../../packages/core/agent-scope.js';
+import {publishSignerIdentity,checkActiveMeasurement} from '../../packages/core/attestation.js';
 import {randomInt} from 'node:crypto';
 import { formatPrice, formatSize } from '@nktkas/hyperliquid/utils';
 import { DstackClient } from '@phala/dstack-sdk';
@@ -19,6 +20,7 @@ import { sizeTrade, nextExit } from '../../packages/core/risk.js';
 import { signSlip, verifySlip, verifyChain, ackMessage,merkleRoot,type SignedSlip } from '../../packages/core/proof.js';
 import {orderResult} from '../../packages/core/execution.js';
 import {adlSkimSize} from '../../packages/core/exit-actions.js';
+import {classifyProtection} from '../../packages/core/protection.js';
 import {builderFeeFor} from '../../packages/core/entitlements.js';
 
 import {localMode} from '../../packages/core/local-mode.js';
@@ -52,13 +54,15 @@ export class Signer {
       return;
     }
     if(!config.ROOT_CONTRACT)throw Error('Signer requires a deployed SlipRoot verifying contract');
-    if(!config.MEASUREMENT_HASH)throw Error('Set the approved dstack measurement before starting the signer');
     this.rootContract=config.ROOT_CONTRACT as Hex;
     this.dstack=new DstackClient(config.DSTACK_SOCKET);
     const details=await this.dstack.info();
     this.composeHash=details.compose_hash;
     this.measurement=hash({mrtd:details.tcb_info.mrtd,rtmr0:details.tcb_info.rtmr0,rtmr1:details.tcb_info.rtmr1,rtmr2:details.tcb_info.rtmr2,rtmr3:details.tcb_info.rtmr3,composeHash:details.compose_hash});
-    if(this.measurement!==config.MEASUREMENT_HASH)throw Error('dstack measurement does not match the approved deployment');
+    if(config.MEASUREMENT_HASH&&this.measurement!==config.MEASUREMENT_HASH)throw Error('dstack measurement does not match the approved deployment');
+    // The measured compose cannot contain its own hash. With no separate pin,
+    // require on-chain approval of the discovered measurement before deriving keys.
+    if(!config.MEASUREMENT_HASH)await checkActiveMeasurement(config.ELYSIUM_RPC,this.rootContract,this.measurement);
     // Keys come from whichever key service released them. Refuse to derive any key unless that service is the
     // one the operator pinned, so an app still bound to a retired or compromised key service never signs.
     if(!config.KMS_KEY_PROVIDER)throw Error('Set KMS_KEY_PROVIDER to the approved key service before starting the signer');
@@ -71,7 +75,11 @@ export class Signer {
     if(!this.keys.has(name))this.keys.set(name,privateKeyToAccount(bytesToHex((await this.dstack.getKey(name)).key)));
     return this.keys.get(name)!;
   }
-  private async client(crew:Crew){return new ExchangeClient({transport,wallet:await this.key(crew),nonceManager:()=>{this.nonce=Math.max(Date.now(),this.nonce+1);return this.nonce;},defaultExpiresAfter:()=>Date.now()+30000});}
+  private async client(crew:Crew){return agentClient({transport,wallet:await this.key(crew),nonceManager:()=>{this.nonce=Math.max(Date.now(),this.nonce+1);return this.nonce;},defaultExpiresAfter:()=>Date.now()+30000});}
+  /** Publish the CVM identity independently of crew activity. */
+  async publishIdentity(){
+    if(!this.local)await publishSignerIdentity(this.db,this.dstack,this.slipKey.address,this.measurement);
+  }
   /** Refresh the crew's generation-bound trading identity and signed local binding or hardware quote. */
   async identity(crew:Crew){
     const previous=(await this.db.query<{generation:number;updated_at:number;signer:string;agent:string;quote:{kind?:string}}>('SELECT generation,updated_at,signer,agent,quote FROM identities WHERE crew_id=$1',[crew.id])).rows[0];
@@ -290,20 +298,38 @@ export class Signer {
     for(const a of account.assetPositions)if(Number(a.position.szi)!==0&&!positions.some(p=>p.market===a.position.coin))await event(this.db,crew.id,'recovery',`${a.position.coin}: position lacks signed management state; new entries are blocked`);
     if(unresolved)throw Error('Position continuity requires reconciliation before another entry');
   }
-  /** Make sure the position has both a resting stop-loss and take-profit; re-place whichever is missing at once.
-   *  restored: null when both were already resting, true when replaced, false when the venue refused and the
-   *  position was closed instead. */
+  /** Validate both resting exits and replace invalid orders before canceling them.
+   *  restored: null when both were valid, true when replaced, false when closing instead. */
   private async protect(crew:Crew,p:PositionState,m:Snapshot){
     const orders=await info.frontendOpenOrders({user:crew.account});
-    const sl=orders.find(o=>o.coin===p.market&&o.reduceOnly&&o.orderType.toLowerCase().includes('stop'));
-    const tp=orders.find(o=>o.coin===p.market&&o.reduceOnly&&o.orderType.toLowerCase().includes('take profit'));
-    if(sl&&tp)return {sl,restored:null};
+    const {sl,tp,badOrders,passed}=classifyProtection(p,m,orders);
+    if(passed.sl||passed.tp){
+      const reason=`${passed.sl?'Stop-loss':'Take-profit'} level passed while position remains open`;
+      await event(this.db,crew.id,'bracket_crossed',`${p.market}: ${reason}`);
+      await this.closePosition(crew,p,reason);return {sl,restored:false};
+    }
+    if(sl&&tp&&!badOrders.length)return {sl,restored:null};
     const missing:Order[]=[];
     if(!sl)missing.push(this.trigger(m,p.size,p.side==='short',p.stop,'sl'));
     if(!tp)missing.push(this.trigger(m,p.size,p.side==='short',p.tp,'tp'));
-    const r=await this.send(crew,'BRACKET',missing,'positionTpsl');
-    if(r.response.response.data.statuses.some(s=>typeof s==='object'&&'error' in s)){await this.closePosition(crew,p,'Protective bracket rejected');return {sl,restored:false};}
-    return {sl,restored:true};
+    // Valid exits first: never cancel anything until both the stop and the take-profit are resting.
+    if(missing.length){
+      const r=await this.send(crew,'BRACKET',missing,'positionTpsl');
+      if(r.response.response.data.statuses.some(s=>typeof s==='object'&&'error' in s)){await this.closePosition(crew,p,'Protective bracket rejected');return {sl,restored:false};}
+    }
+    const cancels=badOrders.map(({order})=>({a:m.asset,o:order.oid}));
+    if(cancels.length){
+      const slip=await this.journal(crew,'CANCEL',{cancels});
+      const response=await (await this.client(crew)).cancel({cancels});
+      await this.acknowledge(slip,response);
+      if(response.status!=='ok'||response.response?.type!=='cancel'||response.response.data?.statuses?.length!==cancels.length||response.response.data.statuses.some(s=>s!=='success'))throw Error('Bracket cancellation was not confirmed');
+    }
+    const replaced=[...(!sl?['SL']:[]),...(!tp?['TP']:[])].join(', ')||'nothing (valid exits kept)';
+    const faults=badOrders.map(({order,kind,reasons})=>`${kind.toUpperCase()} ${order.oid}: ${reasons.join(', ')}`);
+    if(!sl&&!badOrders.some(o=>o.kind==='sl'))faults.push('SL missing');
+    if(!tp&&!badOrders.some(o=>o.kind==='tp'))faults.push('TP missing');
+    await event(this.db,crew.id,'bracket_repaired',`${p.market}: replaced ${replaced}; removed ${faults.join('; ')}`);
+    return {sl,restored:missing.length?true:null};
   }
   private async registered(crew:Crew){
     if(this.local)return true;
