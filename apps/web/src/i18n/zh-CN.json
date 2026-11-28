@@ -3507,5 +3507,6 @@
   "Watch could not check every market. It will try again.": "监测未能检查所有市场，将重试。",
   "Watch checked open positions.": "监测已检查未平仓持仓。",
   "Watch could not check access or positions. It will try again.": "监测无法检查授权或持仓，将重试。",
-  "Save settings": "保存设置"
+  "Save settings": "保存设置",
+  "Starting · first check within 15 seconds": "正在启动 · 15 秒内完成首次检查"
 }

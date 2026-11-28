@@ -21,7 +21,11 @@ export function LiquidationWatch({owner,api,onWallet,onBusy}:Props){
   const timer=setInterval(()=>{setNow(Date.now());if(owner&&!working.current)void refresh();},15000);
   return()=>{live.current=false;clearInterval(timer);};
  },[owner]);
- const stale=!!data?.settings.enabled&&(!data.lastCheckAt||now-data.lastCheckAt>45000),expired=!!data?.expiresAt&&data.expiresAt<=now;
+ // A fresh switch-on has no check yet: show it as starting, and warn only if no check arrives within a minute.
+ const waitingSince=useRef<number|null>(null);
+ if(data?.settings.enabled&&!data.lastCheckAt){if(waitingSince.current===null)waitingSince.current=now;}else waitingSince.current=null;
+ const starting=!!data?.settings.enabled&&!data.lastCheckAt&&waitingSince.current!==null&&now-waitingSince.current<=60000;
+ const stale=!!data?.settings.enabled&&!starting&&(!data.lastCheckAt||now-data.lastCheckAt>45000),expired=!!data?.expiresAt&&data.expiresAt<=now;
  async function save(enabled:boolean,approval=false){
   if(working.current)return;
   const parsed=WatchSettings.safeParse(!enabled&&data?.settings.enabled?{...data.settings,enabled:false}:{...settings,enabled,markets:all?'all':marketText.split(',').map(s=>s.trim()).filter(Boolean)});
@@ -47,7 +51,7 @@ export function LiquidationWatch({owner,api,onWallet,onBusy}:Props){
    {!data&&!error&&<section className="panel exits-empty" role="status">{uiText('Loading Liquidation Watch…')}</section>}
    {data&&<>
     <section className="panel exits-submit watch-settings" aria-label={uiText('Watch settings')}>
-     <div className="watch-heading"><div><h2>{uiText('Liquidation Watch')}</h2><p role="status">{uiText(data.settings.enabled?(stale?'Waiting for the server':data.error?'On · Needs attention':'On · Checking positions'):'Off')}</p></div><button type="button" role="switch" aria-checked={data.settings.enabled} aria-label={uiText('Liquidation Watch')} className={data.settings.enabled?'':'primary'} disabled={busy||!data.available&&!data.settings.enabled} onClick={()=>void save(!data.settings.enabled,!data.settings.enabled)}>{uiText(busy?'Working…':data.settings.enabled?'Turn off':'Approve and turn on')}</button></div>
+     <div className="watch-heading"><div><h2>{uiText('Liquidation Watch')}</h2><p role="status">{uiText(data.settings.enabled?(starting?'Starting · first check within 15 seconds':stale?'Waiting for the server':data.error?'On · Needs attention':'On · Checking positions'):'Off')}</p></div><button type="button" role="switch" aria-checked={data.settings.enabled} aria-label={uiText('Liquidation Watch')} className={data.settings.enabled?'':'primary'} disabled={busy||!data.available&&!data.settings.enabled} onClick={()=>void save(!data.settings.enabled,!data.settings.enabled)}>{uiText(busy?'Working…':data.settings.enabled?'Turn off':'Approve and turn on')}</button></div>
      {!data.available&&<p className="negative">{uiText('Liquidation Watch is not configured on this server.')}</p>}
      {stale&&<p className="negative" role="alert">{uiText('The server has not checked recently. Review your positions on Hyperliquid.')}</p>}
      {data.error&&<p className="negative" role="alert">{uiText(data.error)}</p>}
