@@ -1,9 +1,11 @@
 import { Database } from '../../packages/core/db.js';
 import { config } from '../../packages/core/config.js';
 import { createServer } from './server.js';
+import {startTelegramPosts} from './telegram-posts.js';
 import {listenForSigner, signerTransportConfig} from '../../packages/core/signer-db-transport.js';
 const transport = signerTransportConfig();
 const db=await new Database().init();const app=await createServer(db);
+startTelegramPosts(app,db);
 if (transport) {
   const database = new URL(config.DATABASE_URL!);
   const ingress = await listenForSigner(transport.endpoint,

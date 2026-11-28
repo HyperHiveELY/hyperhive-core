@@ -81,9 +81,27 @@ CREATE TABLE IF NOT EXISTS fills(crew_id text NOT NULL,tid text NOT NULL,body js
 CREATE TABLE IF NOT EXISTS budgets(id text PRIMARY KEY,crew_id text NOT NULL,day text NOT NULL,reserved numeric NOT NULL,actual numeric,created_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS scout_runs(crew_id text NOT NULL,lens text NOT NULL,market text NOT NULL,next_at double precision NOT NULL,PRIMARY KEY(crew_id,lens,market));
 CREATE TABLE IF NOT EXISTS events(id bigserial PRIMARY KEY,crew_id text,kind text NOT NULL,message text NOT NULL,created_at double precision NOT NULL);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS data jsonb;
+CREATE INDEX IF NOT EXISTS events_crew_id ON events(crew_id,id);
+CREATE TABLE IF NOT EXISTS crew_telegram_posts(crew_id text PRIMARY KEY REFERENCES crews(id),chat_id text NOT NULL,enabled boolean NOT NULL DEFAULT false,kinds jsonb NOT NULL,cursor bigint NOT NULL DEFAULT 0,summary_day text NOT NULL,enabled_at double precision NOT NULL,updated_at double precision NOT NULL);
+CREATE TABLE IF NOT EXISTS telegram_post_outbox(id text PRIMARY KEY,crew_id text NOT NULL REFERENCES crews(id),chat_id text NOT NULL,kind text NOT NULL,message text NOT NULL,status text NOT NULL DEFAULT 'PENDING',attempts integer NOT NULL DEFAULT 0,next_at double precision NOT NULL DEFAULT 0,last_error text,sent_at double precision,created_at double precision NOT NULL);
+CREATE INDEX IF NOT EXISTS telegram_post_pending ON telegram_post_outbox(status,next_at);
+CREATE INDEX IF NOT EXISTS telegram_post_crew ON telegram_post_outbox(crew_id,created_at);
+CREATE TABLE IF NOT EXISTS telegram_post_chats(chat_id text PRIMARY KEY,next_at double precision NOT NULL DEFAULT 0);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS owner text;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS watch_data jsonb;
+CREATE INDEX IF NOT EXISTS events_owner_time ON events(owner,created_at);
+CREATE TABLE IF NOT EXISTS liquidation_watch(owner text PRIMARY KEY,enabled boolean NOT NULL DEFAULT false,line integer NOT NULL DEFAULT 15 CHECK(line IN (10,15,25)),step integer NOT NULL DEFAULT 25 CHECK(step IN (25,50,100)),markets jsonb NOT NULL DEFAULT '"all"',agent text,expires_at double precision,sealed_key text,last_check_at double precision,positions_watched integer NOT NULL DEFAULT 0,actions_taken integer NOT NULL DEFAULT 0,account_mode text,last_error text);
+CREATE TABLE IF NOT EXISTS watch_attempts(owner text NOT NULL REFERENCES liquidation_watch(owner),coin text NOT NULL,attempted_at double precision NOT NULL,cloid text NOT NULL,PRIMARY KEY(owner,coin));
 CREATE TABLE IF NOT EXISTS heartbeats(role text PRIMARY KEY,updated_at double precision NOT NULL,details jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS payments(tx text PRIMARY KEY,crew_id text NOT NULL,months integer NOT NULL,created_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS roots(hour bigint PRIMARY KEY,root text NOT NULL,count integer NOT NULL,tx text,status text NOT NULL DEFAULT 'PENDING');
+CREATE TABLE IF NOT EXISTS decision_archive_state(id integer PRIMARY KEY CHECK(id=1),closed_hour bigint NOT NULL DEFAULT 0);
+INSERT INTO decision_archive_state(id) VALUES(1) ON CONFLICT(id) DO NOTHING;
+CREATE TABLE IF NOT EXISTS decision_log(crew_id text NOT NULL REFERENCES crews(id),seq integer NOT NULL CHECK(seq>0),revision integer NOT NULL CHECK(revision>0),decision_id text NOT NULL,card_id text NOT NULL,outcome text NOT NULL CHECK(outcome IN ('PROPOSED','PASSED','KILLED','REJECTED_BY_SIZER','EXECUTED')),body jsonb NOT NULL,leaf text NOT NULL UNIQUE,created_at double precision NOT NULL,PRIMARY KEY(crew_id,seq,revision),UNIQUE(crew_id,decision_id,outcome));
+CREATE INDEX IF NOT EXISTS decision_log_card ON decision_log(card_id);
+CREATE INDEX IF NOT EXISTS decision_log_hour ON decision_log(created_at);
+CREATE TABLE IF NOT EXISTS card_roots(hour bigint PRIMARY KEY,root text NOT NULL,count integer NOT NULL,tx text,status text NOT NULL DEFAULT 'PENDING');
 CREATE TABLE IF NOT EXISTS telegram_links(owner text PRIMARY KEY,chat_id text,chat_label text,linked_at double precision NOT NULL DEFAULT 0,preferences jsonb NOT NULL DEFAULT '{"fills":true,"brackets":true,"standDown":true,"broken":true,"expiry":true}');
 CREATE TABLE IF NOT EXISTS telegram_pairings(digest text PRIMARY KEY,owner text NOT NULL,expires_at double precision NOT NULL);
 CREATE TABLE IF NOT EXISTS integration_cursors(name text PRIMARY KEY,value text NOT NULL);
@@ -130,6 +148,6 @@ export async function settleScanCall(db:Database,id:string,cost:number|null,stat
  if(overrun)throw Error('Scan spending ceiling exceeded');
 }
 /** Append a bounded operator event message, optionally scoped to a single crew. */
-export async function event(db:Sql,crew:string|null,kind:string,message:string){await db.query('INSERT INTO events(crew_id,kind,message,created_at) VALUES($1,$2,$3,$4)',[crew,kind,message.slice(0,400),Date.now()]);}
+export async function event(db:Sql,crew:string|null,kind:string,message:string,data?:Record<string,unknown>){await db.query('INSERT INTO events(crew_id,kind,message,created_at,data) VALUES($1,$2,$3,$4,$5)',[crew,kind,message.slice(0,400),Date.now(),data?JSON.stringify(data):null]);}
 /** Upsert the service's last-seen timestamp and its current readiness details. */
 export async function heartbeat(db:Sql,role:string,details:unknown){await db.query('INSERT INTO heartbeats VALUES($1,$2,$3) ON CONFLICT(role) DO UPDATE SET updated_at=excluded.updated_at,details=excluded.details',[role,Date.now(),JSON.stringify(details)]);}

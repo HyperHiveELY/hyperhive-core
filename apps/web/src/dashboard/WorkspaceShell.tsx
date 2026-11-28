@@ -31,7 +31,7 @@ export function WorkspaceShell(p:Props){
  useEffect(()=>{if(command)document.getElementById('command-'+highlight)?.scrollIntoView({block:'nearest'});},[highlight,command]);
  const choose=(index:number)=>{const c=commands[index];if(c){setCommand(false);c.run();}};
  const group=destinationGroup(p.view);
- const sections=group==='activity'?[['activity','All activity'],['cards','Decisions'],['records','Trade records']]:group==='wallet'?[['wallet','Trading funds'],['tokens','AI Tokens']]:group==='exits'?[['exits','Auto exits'],['rescue','Rescue']]:[];
+ const sections=group==='activity'?[['activity','All activity'],['cards','Decisions'],['records','Trade records']]:group==='wallet'?[['wallet','Trading funds'],['tokens','AI Tokens']]:group==='exits'?[['exits','Auto exits'],['rescue','Rescue'],['watch','Liquidation Watch']]:[];
  return <div className={'shell site-workspace'+(p.preview?' design-review-shell':'')}>
   <header className="site-header">
    <a className="site-brand" href="/dashboard" onClick={e=>{e.preventDefault();navigate('overview');}} aria-label={uiText("HyperHive home")}><BrandMark/><span>HyperHive</span></a>

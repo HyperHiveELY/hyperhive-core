@@ -1,4 +1,5 @@
 import {minimumOrderAuthority,attestMinimumOrder} from './minimum-orders.js';
+import {startWatch} from './watch.js';
 import {assertProductionConfig} from '../../packages/core/production.js';
 import {config} from '../../packages/core/config.js';
 import {collectRecordMetrics} from '../../packages/core/record-metrics.js';
@@ -14,8 +15,12 @@ import { auditCrew, archiveHour, storeRecord } from './auditor.js';
 assertProductionConfig(config);
 const isLocal=localMode();
 const db=await new Database().init();const release=await db.lock('hyperhive/worker');if(!release)throw Error('Worker already running');
+const stopWatch=startWatch(db);
 let cycleStartedAt=0,crewCount=0;
-const pulse=setInterval(()=>{heartbeat(db,'worker',{crews:crewCount,cycleStartedAt,minimumOrderAuthority:minimumOrderAuthority()}).catch(()=>{});},30000);pulse.unref();
+function reportWorkerHealth(){
+  return heartbeat(db,'worker',{crews:crewCount,cycleStartedAt,minimumOrderAuthority:minimumOrderAuthority()});
+}
+const pulse=setInterval(()=>{reportWorkerHealth().catch(()=>{});},30000);pulse.unref();
 let stop=false;let wake:()=>void=()=>{};
 function shutdown(){stop=true;wake();}
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
@@ -47,5 +52,5 @@ try{while(!stop){
       }catch(e){await event(db,crew.id,'scout_error',(e as Error).message);}
     }
   }
-  try{await archiveHour(db);}catch(e){await event(db,null,'archive_error',(e as Error).message);}cycleStartedAt=0;await heartbeat(db,'worker',{crews:crews.length,cycleStartedAt});await idle();
-}}finally{clearInterval(pulse);await release();await db.close();}
+  try{await archiveHour(db);}catch(e){await event(db,null,'archive_error',(e as Error).message);}cycleStartedAt=0;await reportWorkerHealth();await idle();
+}}finally{clearInterval(pulse);await stopWatch();await release();await db.close();}

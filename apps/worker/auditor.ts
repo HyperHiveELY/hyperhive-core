@@ -1,3 +1,4 @@
+import {archiveDecisions} from '../../packages/core/decision-log.js';
 import {recordMetrics} from '../../packages/core/record-metrics.js';
 import { verifyMessage, type Hex } from 'viem';
 import { Database, event } from '../../packages/core/db.js';
@@ -52,6 +53,7 @@ export async function archiveHour(db:Database){
   const root=merkleRoot(rows.rows.map(r=>r.digest));
   await db.query('INSERT INTO roots(hour,root,count) VALUES($1,$2,$3) ON CONFLICT(hour) DO NOTHING',[hour,root,rows.rows.length]);
   }
+  await archiveDecisions(db);
 }
 /** Summarize the signed journal, fill classifications and recorded performance for one public crew. */
 export async function verifyRecord(db:Database,id:string){

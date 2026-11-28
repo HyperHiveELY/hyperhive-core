@@ -131,7 +131,7 @@ it('accounts for every public mutator in the compiled ABI and probes each privil
   HIVE:{address:token,denied:{approve:[zero,1n],burn:[1n],transfer:[admin,1n],transferFrom:[admin,other,1n]}},
   Governance:{address:gov,denied:{cancel:[word],execute:[token,0n,'0x',none,word],executeBatch:[[token],[0n],['0x'],none,word],grantRole:[word,other],renounceRole:[word,admin],revokeRole:[word,admin],schedule:[token,0n,'0x',none,word,0n],scheduleBatch:[[token],[0n],['0x'],none,word,0n],updateDelay:[0n]},open:['onERC1155BatchReceived','onERC1155Received','onERC721Received']},
   MeasurementRegistry:{address:registry,denied:{...ownership,activate:[word],retire:[word],setPoster:[other,word,word]}},
-  SlipRoot:{address:roots,denied:{...ownership,postSlipRoot:[1n,word,1,none],registerCrew:[word,other],setAuditor:[other],setMatchRoot:[1n,word,0,0]}},
+  SlipRoot:{address:roots,denied:{...ownership,postCardRoot:[1n,word,1],postSlipRoot:[1n,word,1,none],registerCrew:[word,other],setAuditor:[other],setMatchRoot:[1n,word,0,0]}},
   AuditorStake:{address:pool,denied:{claimRewards:[],commit:[1n,word],finalize:[1n,word,0,0],finalizeHour:[1n],haltRounds:[],openRound:[1n],requestUnstake:[1n],resumeRounds:[],reveal:[1n,word,0,0,word],stake:[0n],withdrawUnstaked:[]}},
   BuyBurn:{address:burner,denied:{...ownership,setRouter:[token,true],execute:[token,1n,1n,0n,'0x']}},
   FeeSplitter:{address:splitter,denied:{payPlan:[none,1,1]},open:['distribute']},

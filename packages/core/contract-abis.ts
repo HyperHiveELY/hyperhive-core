@@ -8,3 +8,4 @@ export const registryAbi=parseAbi(['function activate(bytes32)','function active
 export const BASE_USDC='0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' as const;
 /** Build an Elysium explorer address link for the configured contract. */
 export const explorer=(address:string)=>contractExplorer('address',address);
+export const cardRootsAbi=parseAbi(['function lastCardHour() view returns(uint64)','function cardRoots(uint64) view returns(bytes32 digest,uint32 count,uint64 postedAt,address poster)','function postCardRoot(uint64,bytes32,uint32)','function verifyCard(uint64,bytes32,bytes32[]) view returns(bool)']);

@@ -25,7 +25,7 @@ const dollars=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',curren
 const labels:Record<string,string>={AWAITING_ATTESTATION:'Pending',READY:'Pending',SENDING:'Sent',FILLED:'Filled',UNFILLED:'Not filled',REJECTED:'Rejected',EXPIRED:'Expired',KILLED:'Rejected'};
 export function TradeBuilder(p:Props){
  const initial=p.crews.find(c=>c.id===p.intent.crewId)??p.crews.find(c=>c.id===p.selected&&(!p.intent.market||c.policy.markets.includes(p.intent.market)))??p.crews.find(c=>p.intent.market&&c.policy.markets.includes(p.intent.market))??p.crews[0];
- const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??initial?.policy.markets[0]??''),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
+ const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??initial?.policy.markets[0]??''),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[submissionError,setSubmissionError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<{crewId:string;body:OwnerTrade}|null>(null),crew=p.crews.find(c=>c.id===crewId);
  const intent=():TradeIntent=>({crewId,market,side,stop,horizonH:horizon});
  useEffect(()=>{if(!crew&&initial){setCrewId(initial.id);if(!market)setMarket(initial.policy.markets[0]);}},[crew,initial,market]);
@@ -46,24 +46,25 @@ export function TradeBuilder(p:Props){
   const update=async()=>{try{const result:Status=await p.api(`/crews/${crewId}/trades/${sent.id}`);if(!cancelled){setSent(current=>({...current,...result}));setError('');}}catch(e){if(!cancelled)setError('Status is unavailable. '+(e as Error).message);}};
   const timer=setInterval(update,4000);return()=>{cancelled=true;clearInterval(timer);};
  },[p.api,crewId,sent?.id,sent?.status]);
- const change=()=>{request.current=null;setPreview(null);setError('');};
+ const change=()=>{setSubmissionError('');request.current=null;setPreview(null);setError('');};
  async function checkStatus(){if(!request.current)return;try{const result:Status=await p.api(`/crews/${request.current.crewId}/trades/${request.current.body.nonce}`);setSent(result);saveTradeIntent(null);setError('');}catch(e){setError((e as Error).message);}}
  async function place(){
-  if(!crew||!preview?.ok||!preview.sizing||busy)return;
-  setBusy(true);setError('');
+  if(!crew||!preview?.ok||!preview.sizing||busy||request.current)return;
+  setBusy(true);setSubmissionError('');setError('');
   try{
    if(hash(crew.policy)!==preview.policyHash)throw Error('Crew settings changed. Refresh the trade');
    if(Date.now()-preview.checkedAt>10000)throw Error('Prices are out of date. Wait for a fresh preview');
    const {address,client}=await connect();if(address.toLowerCase()!==p.owner.toLowerCase())throw Error('Connect the wallet that owns this crew');
-   if(!request.current){
-    const body={card:{market,side,invalidationPx:Number(stop),horizonH:horizon,why:'Placed by you',...(preview.minimumBuy?{minimumBuy:preview.minimumBuy}:{})},nonce:crypto.randomUUID(),issuedAt:Date.now()};
-    const signature=await client.signMessage({message:ownerTradeMessage(crew.id,hash(crew.policy),preview.mode,body)});
-    request.current={crewId:crew.id,body:{...body,signature}};
-   }
+   const body={card:{market,side,invalidationPx:Number(stop),horizonH:horizon,why:'Placed by you',...(preview.minimumBuy?{minimumBuy:preview.minimumBuy}:{})},nonce:crypto.randomUUID(),issuedAt:Date.now()};
+   const signature=await client.signMessage({message:ownerTradeMessage(crew.id,hash(crew.policy),preview.mode,body)});
+   request.current={crewId:crew.id,body:{...body,signature}};
    const result:Status=await p.api(`/crews/${request.current.crewId}/trades`,request.current.body);setSent(result);saveTradeIntent(null);
   }catch(e){
-   if(request.current){try{const result:Status=await p.api(`/crews/${request.current.crewId}/trades/${request.current.body.nonce}`);setSent(result);saveTradeIntent(null);return;}catch{}}
-   setError((e as Error).message);
+   if(request.current){try{const result:Status=await p.api(`/crews/${request.current.crewId}/trades/${request.current.body.nonce}`);setSent(result);saveTradeIntent(null);return;}catch(lookup){
+    const status=(e as {status?:number}).status;
+    if((lookup as {status?:number}).status===404&&(status===400||status===422||((e as Error).message==='The signer is verifying this crew’s historical journal'||(e as Error).message==='Minimum HYPE orders are waiting for the approved worker and signer')&&status===503))request.current=null;
+   }}
+   setSubmissionError((e as Error).message);
   }finally{setBusy(false);}
  }
  const valid=!!crew&&crew.policy.markets.includes(market),s=preview?.sizing;
@@ -77,7 +78,8 @@ export function TradeBuilder(p:Props){
    {error&&<p role="alert" className="negative">{uiText(error)}</p>}
    <button className="primary trade-builder-submit" onClick={()=>{p.onClose();p.onCrew(crewId);}}>{uiText("View crew")}</button>
   </>:<form onSubmit={e=>{e.preventDefault();void place();}}>
-   <fieldset disabled={busy}>
+   {submissionError&&<p role="alert" className="negative">{uiText(submissionError)}</p>}
+   <fieldset disabled={busy||Boolean(request.current)}>
     {p.crews.length>1?<label>{uiText("Crew")}<select value={crewId} onChange={e=>{change();setCrewId(e.target.value);const next=p.crews.find(c=>c.id===e.target.value);if(next&&!next.policy.markets.includes(market)){setMarket(next.policy.markets[0]);setStop('');}}}>{p.crews.map(c=><option key={c.id} value={c.id}>{c.policy.name}</option>)}</select></label>:<p className="trade-builder-crew">{crew?.policy.name}</p>}
     {valid&&crew?.policy.markets.length===1?<p className="trade-builder-crew">{uiText("Market")} · {market}</p>:<label>{uiText("Market")}<select value={valid?market:''} onChange={e=>{change();setMarket(e.target.value);setStop('');}}>{!valid&&<option value="">{uiText("Choose a market")}</option>}{crew?.policy.markets.map(m=><option key={m}>{m}</option>)}</select></label>}
     {!valid&&<p role="status">{market?("" + String(market) + uiText(" is outside this crew’s markets. Choose another crew or market.")):uiText("Choose a market to continue.")}</p>}
@@ -93,7 +95,7 @@ export function TradeBuilder(p:Props){
    </div>
    <p className="trade-builder-disclaimer">{uiText("Not financial advice")}{preview?.mode==='paper'?uiText(" · Virtual funds only"):''}</p>
    {preview&&!preview.ok&&<button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onSetup(intent())}>{uiText("Open crew setup · keep this idea")}</button>}
-   <button className="primary trade-builder-submit" disabled={busy||loading||!valid||!preview?.ok||!s||!stop||horizon<4||horizon>72||!Number.isInteger(horizon)}>{busy?uiText("Waiting for wallet or network…"):uiText("Place trade")}</button>
+   <button className="primary trade-builder-submit" disabled={busy||Boolean(request.current)||loading||!valid||!preview?.ok||!s||!stop||horizon<4||horizon>72||!Number.isInteger(horizon)}>{busy?uiText("Waiting for wallet or network…"):uiText("Place trade")}</button>
    {error&&<button className="trade-builder-retry" type="button" disabled={busy} onClick={()=>{setRetry(n=>n+1);}}>{uiText("Refresh preview")}</button>}
    {request.current&&<button className="trade-builder-retry" type="button" disabled={busy} onClick={()=>void checkStatus()}>{uiText("Check trade status")}</button>}
    <button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onWallet(intent())}>{uiText("Connect or unlock wallet")}</button>

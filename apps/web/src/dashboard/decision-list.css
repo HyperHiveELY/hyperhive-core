@@ -1,0 +1,10 @@
+.decision-list{min-width:0;padding-top:16px}
+.decision-list>p{margin:0 0 12px}
+.decision-list .decision-note,.decision-list time,.decision-history small{color:var(--muted);font-size:12px}
+.decision-list ol{list-style:none;padding:0;margin:0}
+.decision-list li{min-width:0;padding:18px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.decision-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.decision-list li p{font-size:14px;margin:8px 0}
+.decision-history{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0;font-size:13px}
+.decision-history small{flex-basis:100%}
+.decision-list>button{margin-top:16px}

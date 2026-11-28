@@ -1,3 +1,4 @@
+import {requiresJournalCheckpoint} from '../../packages/core/slip-domain.js';
 import type {FastifyInstance,FastifyRequest} from 'fastify';
 import {z} from 'zod';
 import {verifyMessage,type Hex} from 'viem';
@@ -18,9 +19,11 @@ async function requireMinimumOrderServices(db:Sql,crew:Crew){
  const services=(await db.query<{role:string;updated_at:number;details:any}>('SELECT role,updated_at,details FROM heartbeats')).rows.filter(s=>serviceHealthy(s));
  const worker=services.find(s=>s.role==='worker')?.details?.minimumOrderAuthority;
  const signer=services.find(s=>s.role==='signer')?.details;
+ if(config.ROOT_CONTRACT&&requiresJournalCheckpoint(crew.id,config.ROOT_CONTRACT)&&signer?.checkpointRecovered!==true)
+  throw Object.assign(Error('The signer is verifying this crew’s historical journal'),{statusCode:503,code:'JOURNAL_RECOVERY_PENDING'});
  if(!worker||worker.scope!==hash(crew.id)||!config.CARD_SIGNER_ADDRESS||worker.address!==config.CARD_SIGNER_ADDRESS.toLowerCase()||
     !config.MEASUREMENT_HASH||signer?.minimumHypeBuy!==1||signer?.measurement!==config.MEASUREMENT_HASH)
-  throw Error('Minimum HYPE orders are waiting for the approved worker and signer');
+  throw Object.assign(Error('Minimum HYPE orders are waiting for the approved worker and signer'),{statusCode:503,code:'MINIMUM_ORDER_SERVICES_UNAVAILABLE'});
 }
 const conflict=(message:string)=>Object.assign(Error(message),{statusCode:409});
 async function active(db:Sql,c:Crew,paper:PaperAccount|null){
@@ -110,7 +113,12 @@ export function registerTrades(app:FastifyInstance,db:Database,owned:(req:Fastif
    const status=minimumBuy?'AWAITING_ATTESTATION':'READY';
    await tx.query("INSERT INTO cards(id,crew_id,body,lens,evidence,verdict,status,reason,created_at,updated_at,attestation) VALUES($1,$2,$3,'owner',$4,$5,$8,NULL,$6,$6,$7)",[id,c.id,JSON.stringify(body),JSON.stringify({market:m}),JSON.stringify(verdict),now,attestation&&JSON.stringify(attestation),status]);
    await event(tx,c.id,'owner_trade',`You placed ${request.card.market} ${request.card.side}`);return {id,status,mode};
-  });}catch(error){if(error instanceof Error)error.message=tradeReason(error);throw error;}
+  });}catch(error){
+   if(error instanceof Error&&'code' in error&&(error.code==='MINIMUM_ORDER_SERVICES_UNAVAILABLE'||error.code==='JOURNAL_RECOVERY_PENDING')){
+    req.log.warn({reason:error.code,requestNonce:request.nonce},'Signed trade admission unavailable');
+   }
+   if(error instanceof Error)error.message=tradeReason(error);throw error;
+  }
  });
  app.get<{Params:{id:string;tradeId:string}}>('/api/crews/:id/trades/:tradeId',async req=>{
   const c=await owned(req,req.params.id),row=(await db.query<{id:string;status:string;reason:string|null;mode:TradeMode}>("SELECT id,CASE WHEN status='AWAITING_ATTESTATION' AND (body->'authorization'->>'issuedAt')::double precision<=$3 THEN 'EXPIRED' ELSE status END AS status,reason,body->>'mode' AS mode FROM cards WHERE (id=$1 OR id=(SELECT card_id FROM owner_trade_nonces WHERE nonce=$1 AND crew_id=$2)) AND crew_id=$2 AND body->>'source'='owner'",[z.union([z.string().regex(/^0x[0-9a-f]{64}$/),z.string().uuid()]).parse(req.params.tradeId),c.id,Date.now()-300000])).rows[0];

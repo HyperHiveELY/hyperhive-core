@@ -6,6 +6,7 @@ vi.mock('../apps/signer/engine.js',()=>({Signer:class{init=h.signerInit;tick=h.t
 vi.mock('../packages/paper/engine.js',()=>({PaperEngine:class{tick=h.paperTick;drain=h.drain}}));
 vi.mock('../packages/paper/account.js',()=>({mutatePaper:h.mutation}));
 vi.mock('../packages/core/telegram.js',()=>({telegramTick:h.telegram}));
+vi.mock('../apps/api/telegram-posts.js',()=>({startTelegramPosts:vi.fn()}));
 vi.mock('../apps/worker/auditor.js',()=>({archiveHour:h.archive,auditCrew:h.audit}));
 vi.mock('../packages/core/record-metrics.js',()=>({collectRecordMetrics:h.metrics}));
 vi.mock('../packages/core/access.js',()=>({accessStatus:async()=>({eligible:true})}));

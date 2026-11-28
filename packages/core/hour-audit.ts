@@ -1,8 +1,9 @@
+import {matchesSlipDomain,verifyCrewJournal} from './slip-domain.js';
 import {hourlyRoster} from './crew-registry.js';
 import {CONTRACT_CHAIN_ID} from './chain.js';
 import {createPublicClient,http,parseAbi,verifyMessage,type Hex} from 'viem';
 import {verifyAttestation,type Identity} from './attestation.js';
-import {verifyChain,verifySlip,ackMessage,merkleRoot,type SignedSlip} from './proof.js';
+import {verifySlip,ackMessage,merkleRoot,type SignedSlip} from './proof.js';
 import {Policy,verifyPolicy,hash,ZERO} from './domain.js';
 import {allFills,info} from './venue.js';
 import {matchesFill,venueEvent} from './matching.js';
@@ -15,7 +16,7 @@ export async function auditHour(origin:string,hour:number,measurement:Hex,rootCo
  if(!anchor[3])throw Error('Hour has no posted slip root');
  const archive=await get(`/api/archive/hours/${hour}`),hourSlips=archive.slips as SignedSlip[];
  if(!Array.isArray(hourSlips)||hourSlips.length!==anchor[2]||merkleRoot(hourSlips.map(s=>s.digest))!==anchor[0])throw Error('Hourly archive differs from chain');
- for(const s of hourSlips)if(s.body.chainId!==CONTRACT_CHAIN_ID||!await verifySlip(s)||s.signer.toLowerCase()!==anchor[4].toLowerCase()||s.body.rootContract?.toLowerCase()!==rootContract.toLowerCase()||Math.floor(s.body.createdAt/3600000)!==hour)throw Error('Invalid anchored slip');
+ for(const s of hourSlips)if(s.body.chainId!==CONTRACT_CHAIN_ID||!await verifySlip(s)||s.signer.toLowerCase()!==anchor[4].toLowerCase()||!matchesSlipDomain(s,rootContract)||Math.floor(s.body.createdAt/3600000)!==hour)throw Error('Invalid anchored slip');
  const roster=await hourlyRoster(rpcUrl,rootContract,hour), audited=new Set<Hex>();
  let offset:number|null=0,broken=0,venue=0,matched=0;const leaves:Hex[]=[],seen=new Set<string>();
  while(offset!==null){
@@ -31,7 +32,7 @@ export async function auditHour(origin:string,hour:number,measurement:Hex,rootCo
    audited.add(id);
    const policy=Policy.parse(c.policy);if(c.id!==policy.crewId||c.account!==policy.account||!await verifyPolicy(policy,c.signature,Date.now(),true))throw Error('Invalid crew ownership policy');
    const record=await get(`/api/records/${c.id}/slips`);const slips=record.slips as (SignedSlip&{ack?:{response:any;signature:Hex}})[];
-   if(!await verifyChain(slips)||slips.some(s=>s.body.crewId!==c.id||s.body.account?.toLowerCase()!==member.account||s.body.chainId!==CONTRACT_CHAIN_ID||s.body.rootContract?.toLowerCase()!==rootContract.toLowerCase()))throw Error('Invalid crew hash chain or verifying contract');
+   if(!await verifyCrewJournal(slips,{id:c.id,account:member.account},rootContract))throw Error('Invalid crew hash chain or verifying contract');
    if(hourSlips.filter(s=>s.body.crewId===c.id).some(s=>!slips.some(a=>a.digest===s.digest)))throw Error('Crew archive omits an anchored slip');
    if(slips.length){const identity=record.identity as Identity;await verifyAttestation(identity,measurement);if(slips.some(s=>s.signer.toLowerCase()!==identity.signer.toLowerCase()))throw Error('Crew signer differs from verified quote');}
    const byOid=new Map<number,SignedSlip>();

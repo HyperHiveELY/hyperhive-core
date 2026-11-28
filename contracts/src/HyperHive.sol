@@ -8,6 +8,8 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {MerkleProof} from "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
+import {Checkpoints} from "@openzeppelin/contracts/utils/structs/Checkpoints.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 contract Governance is TimelockController {
     constructor(address[] memory proposers,address[] memory executors) TimelockController(0,proposers,executors,address(0)) {}
@@ -17,6 +19,97 @@ contract HIVE is ERC20 {
     constructor(address recipient,uint256 supply) ERC20("HyperHive","HIVE") {require(recipient!=address(0)&&supply>0);_mint(recipient,supply);}
     /// @notice Permanently reduce the caller’s HIVE balance and total supply.
     function burn(uint256 amount) external {_burn(msg.sender,amount);}
+}
+
+/// @notice Lock HIVE for application access. No rewards or administrative token transfers.
+contract HiveLock is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+    using Checkpoints for Checkpoints.Trace208;
+    using SafeCast for uint256;
+    IERC20 public immutable token;
+    uint256 public constant RAMP = 14 days;
+    uint256 public constant UNBOND = 7 days;
+    struct Position {uint208 locked;uint48 start;uint208 unlocking;uint48 unlockAt;}
+    mapping(address => Position) public positions;
+    mapping(address => Checkpoints.Trace208) private lockedHistory;
+    mapping(address => Checkpoints.Trace208) private weightHistory;
+    event Locked(address indexed account,uint256 amount);
+    event UnlockRequested(address indexed account,uint256 amount,uint256 unlockAt);
+    event Withdrawn(address indexed account,uint256 amount);
+    event Checkpoint(address indexed account,uint256 locked,uint256 weight);
+
+    constructor(IERC20 token_) {require(address(token_).code.length>0);token=token_;}
+
+    /// @dev A top-up averages the existing capped age with the new amount's zero age.
+    /// Age rounds down, never granting extra weight. Partial exits retain the remaining
+    /// amount's age. After a top-up the combined position reaches full weight within 14 days.
+    function lock(uint256 amount) external nonReentrant {
+        require(amount>0);
+        Position storage p=positions[msg.sender];
+        uint256 total=uint256(p.locked)+amount;
+        uint208 next=total.toUint208();
+        uint256 age=p.locked==0?0:block.timestamp-p.start;
+        if(age>RAMP)age=RAMP;
+        uint256 start=block.timestamp-uint256(p.locked)*age/total;
+        uint256 beforeBalance=token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender,address(this),amount);
+        require(token.balanceOf(address(this))-beforeBalance==amount);
+        p.locked=next;p.start=start.toUint48();
+        _checkpoint(msg.sender);
+        emit Locked(msg.sender,amount);
+    }
+
+    /// @notice Start a seven-day exit. Complete the pending exit before requesting another.
+    function requestUnlock(uint256 amount) external nonReentrant {
+        Position storage p=positions[msg.sender];
+        require(amount>0&&amount<=p.locked&&p.unlocking==0);
+        p.locked-=uint208(amount);p.unlocking=uint208(amount);
+        p.unlockAt=(block.timestamp+UNBOND).toUint48();
+        if(p.locked==0)p.start=0;
+        _checkpoint(msg.sender);
+        emit UnlockRequested(msg.sender,amount,p.unlockAt);
+    }
+
+    /// @notice Return only the caller's matured exit amount to the caller.
+    function withdraw() external nonReentrant {
+        Position storage p=positions[msg.sender];
+        uint256 amount=p.unlocking;
+        require(amount>0&&block.timestamp>=p.unlockAt);
+        p.unlocking=0;p.unlockAt=0;
+        token.safeTransfer(msg.sender,amount);
+        emit Withdrawn(msg.sender,amount);
+    }
+
+    /// @notice Continuously accrued weight. Pin eth_call to a past block for exact historic accrual.
+    function weight(address account) public view returns(uint256) {
+        Position memory p=positions[account];
+        if(p.locked==0)return 0;
+        uint256 age=block.timestamp-p.start;
+        return age>=RAMP?p.locked:uint256(p.locked)*age/RAMP;
+    }
+
+    /// @notice Anyone can materialize accrued weight without changing a position or its age.
+    function checkpoint(address account) external {_checkpoint(account);}
+    function _checkpoint(address account) private {
+        uint48 at=block.number.toUint48();
+        uint208 locked=positions[account].locked;
+        uint208 value=weight(account).toUint208();
+        lockedHistory[account].push(at,locked);weightHistory[account].push(at,value);
+        emit Checkpoint(account,locked,value);
+    }
+
+    /// @notice Active locked amount at the end of a past block; exiting amounts are excluded.
+    function lockedAt(address account,uint256 blockNumber) external view returns(uint256) {
+        require(blockNumber<block.number);
+        return lockedHistory[account].upperLookupRecent(blockNumber.toUint48());
+    }
+    /// @notice Last materialized weight at or before a past block, immutable after that block.
+    /// @dev Between checkpoints this is a conservative snapshot, not extrapolated accrual.
+    /// Use weight(account) with a historic RPC block tag for exact time-based weight at any block.
+    function weightAt(address account,uint256 blockNumber) external view returns(uint256) {
+        require(blockNumber<block.number);
+        return weightHistory[account].upperLookupRecent(blockNumber.toUint48());
+    }
 }
 contract MeasurementRegistry is Ownable2Step {
     mapping(bytes32=>bool) public active;
@@ -62,6 +155,10 @@ contract SlipRoot is Ownable2Step {
     mapping(uint64=>bytes32) public matches;
     bytes32 public lastRoot;
     uint64 public lastHour;
+    struct CardRoot {bytes32 digest;uint32 count;uint64 postedAt;address poster;}
+    mapping(uint64=>CardRoot) public cardRoots;
+    uint64 public lastCardHour;
+    event CardRootPosted(uint64 indexed hour,bytes32 root,uint32 count,address poster);
     event SlipRootPosted(uint64 indexed hour,bytes32 root,uint32 count,bytes32 previous,address poster);
     event MatchRootFinalized(uint64 indexed hour,bytes32 root,uint32 broken,uint32 venue);
     constructor(address admin,MeasurementRegistry registry_) Ownable(admin){registry=registry_;}
@@ -80,6 +177,15 @@ contract SlipRoot is Ownable2Step {
     function setMatchRoot(uint64 hour,bytes32 root,uint32 broken,uint32 venue) external {require(msg.sender==auditor&&matches[hour]==bytes32(0)&&root!=bytes32(0));matches[hour]=root;emit MatchRootFinalized(hour,root,broken,venue);}
     /// @notice Check membership in an anchored hourly slip tree.
     function verifySlip(uint64 hour,bytes32 leaf,bytes32[] calldata proof) external view returns(bool){return slips[hour].postedAt!=0&&MerkleProof.verifyCalldata(proof,slips[hour].digest,leaf);}
+    /// @notice Append a completed card hour using the same approved poster authority as slips.
+    function postCardRoot(uint64 hour,bytes32 root,uint32 count) external {
+        require(registry.approved(msg.sender)&&hour>lastCardHour&&hour<block.timestamp/1 hours);
+        require(cardRoots[hour].postedAt==0&&(count==0?root==bytes32(0):root!=bytes32(0)));
+        cardRoots[hour]=CardRoot(root,count,uint64(block.timestamp),msg.sender);lastCardHour=hour;
+        emit CardRootPosted(hour,root,count,msg.sender);
+    }
+    /// @notice Check a domain-separated card leaf against its own hourly tree.
+    function verifyCard(uint64 hour,bytes32 leaf,bytes32[] calldata proof) external view returns(bool){return cardRoots[hour].postedAt!=0&&cardRoots[hour].count>0&&MerkleProof.verifyCalldata(proof,cardRoots[hour].digest,leaf);}
     /// @notice Check membership in a finalized hourly match tree.
     function verifyMatch(uint64 hour,bytes32 leaf,bytes32[] calldata proof) external view returns(bool){return matches[hour]!=bytes32(0)&&MerkleProof.verifyCalldata(proof,matches[hour],leaf);}
 }

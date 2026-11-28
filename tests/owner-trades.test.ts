@@ -128,7 +128,7 @@ it('keeps the minimum path closed without matching services, crew or signed quan
  expect((await post(await signed({card:{...card,market:'HYPE',invalidationPx:61}}))).statusCode).toBe(400);
  const valid=await signed({card:body});expect((await post({...valid,card:{...body,minimumBuy:{...body.minimumBuy,quantity:'0.2'}}})).statusCode).toBe(400);
  await heartbeat(db,'signer',{liveEnabled:true,mode:'phala',measurement:ZERO});
- expect((await get('/preview?market=HYPE&side=long')).json().ok).toBe(false);expect((await post(valid)).statusCode).toBe(400);
+ expect((await get('/preview?market=HYPE&side=long')).json().ok).toBe(false);expect((await post(valid)).statusCode).toBe(503);
  config.MINIMUM_HYPE_CREW_ID=crypto.randomUUID();
  expect((await post(valid)).statusCode).toBe(400);expect((await db.query('SELECT * FROM cards')).rows).toHaveLength(0);
 });

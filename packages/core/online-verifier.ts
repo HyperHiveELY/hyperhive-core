@@ -1,13 +1,14 @@
+import {matchesSlipDomain,verifyCrewJournal} from './slip-domain.js';
 import {CONTRACT_CHAIN_ID,contractRpc} from './chain.js';
 import {createPublicClient,http,parseAbi,verifyMessage,type Hex} from 'viem';
-import {verifyChain,verifySlip,merkleRoot,ackMessage,type SignedSlip} from './proof.js';
+import {verifySlip,merkleRoot,ackMessage,type SignedSlip} from './proof.js';
 import {verifyAttestation,type Identity} from './attestation.js';
 import {allFills,info} from './venue.js';
 import {matchesFill,venueEvent} from './matching.js';
 /** Verify public record evidence against the chain, current attestation and independent venue fills. */
 export async function verifyOnline(data:{identity:Identity;record:{account:Hex;crewId:string;createdAt:number};slips:(SignedSlip&{ack?:{response:any;signature:Hex}})[]},measurement:Hex,origin:string,contract:Hex){
  const {slips}=data;
- if(!slips.length||!await verifyChain(slips)||slips.some(s=>s.signer.toLowerCase()!==data.identity.signer.toLowerCase()))throw Error('Invalid signed journal or identity');
+ if(!slips.length||!data.record?.account||!await verifyCrewJournal(slips,{id:data.record.crewId,account:data.record.account},contract)||slips.some(s=>s.signer.toLowerCase()!==data.identity.signer.toLowerCase()))throw Error('Invalid signed journal or identity');
  for(const s of slips)if(s.ack&&!await verifyMessage({address:s.signer,message:ackMessage(s.digest,s.ack.response),signature:s.ack.signature}))throw Error('Invalid exchange acknowledgement signature');
  await verifyAttestation(data.identity,measurement);
  const base=new URL(origin);if(base.protocol!=='https:'&&!['localhost','127.0.0.1'].includes(base.hostname))throw Error('Remote archives must use HTTPS');
@@ -18,7 +19,7 @@ export async function verifyOnline(data:{identity:Identity;record:{account:Hex;c
   const r=await fetch(new URL(`/api/archive/hours/${hour}`,base),{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error(`Archive unavailable for hour ${hour}`);
   const archive=await r.json() as {slips:SignedSlip[]};
   if(!Array.isArray(archive.slips))throw Error('Invalid hourly archive');
-  for(const s of archive.slips)if(s.body.chainId!==CONTRACT_CHAIN_ID||Math.floor(s.body.createdAt/3600000)!==hour||s.body.rootContract?.toLowerCase()!==contract.toLowerCase()||!await verifySlip(s))throw Error('Invalid hourly slip');
+  for(const s of archive.slips)if(s.body.chainId!==CONTRACT_CHAIN_ID||Math.floor(s.body.createdAt/3600000)!==hour||!matchesSlipDomain(s,contract)||!await verifySlip(s))throw Error('Invalid hourly slip');
   const anchored=await rpc.readContract({address:contract,abi,functionName:'slips',args:[BigInt(hour)]});
   if(anchored[3]===0n)throw Error(`Hour ${hour} has not been anchored yet`);
   if(anchored[0]!==merkleRoot(archive.slips.map(s=>s.digest))||anchored[2]!==archive.slips.length)throw Error('On-chain hourly root or count differs');

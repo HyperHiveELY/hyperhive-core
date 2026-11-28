@@ -31,10 +31,16 @@ export async function verifyDeployment(saved:any){
   if(!code||!runtimeMatches(code,artifact))throw Error(`${step.name} deployed code differs from the local build`);
   confirmed.push({name:step.name,address:step.expectedAddress,transaction:tx,blockNumber:String(receipt.blockNumber),runtimeHash:keccak256(code)});
  }
- const a=plan.addresses,i=plan.input;
  const deployed=new Map(confirmed.map(c=>[c.name,c.address]));
  const read=async(name:typeof confirmed[number]['name'],fn:string,args:unknown[]=[])=>rpc.readContract({address:deployed.get(name)!,abi:artifacts.get(name).abi,functionName:fn,args}) as Promise<any>;
  const equal=(value:unknown,expected:unknown,label:string)=>{if(String(value).toLowerCase()!==String(expected).toLowerCase())throw Error(label+' differs from the reviewed plan');};
+ if('phase' in plan&&plan.phase==='hive-lock'){
+  equal(await read('HiveLock','token'),plan.input.token,'HiveLock token');
+  equal(await read('HiveLock','RAMP'),14n*86400n,'HiveLock ramp');
+  equal(await read('HiveLock','UNBOND'),7n*86400n,'HiveLock exit delay');
+  return {phase:'hive-lock',chainId:CONTRACT_CHAIN_ID,checkedAt:new Date().toISOString(),contracts:confirmed,deploymentVerified:true,launchReady:false};
+ }
+ const a=plan.addresses,i=plan.input;
  equal(await read('SlipRoot','owner'),a.Governance,'SlipRoot owner');
  equal(await read('MeasurementRegistry','owner'),i.governanceProposer,'MeasurementRegistry owner');
  equal(await read('Governance','getMinDelay'),0n,'Governance delay');

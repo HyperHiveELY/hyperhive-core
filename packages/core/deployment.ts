@@ -13,13 +13,19 @@ export const CoreDeploymentInput = z.strictObject({
  phase: z.literal('core'), deployer: nonzero, governanceProposer: nonzero, guardian: nonzero,
  usdc: z.literal(ELYSIUM_USDC),
 });
-export const SavedDeploymentInput = z.union([CoreDeploymentInput, DeploymentInput]);
+export const HiveLockDeploymentInput=z.strictObject({phase:z.literal('hive-lock'),deployer:nonzero,token:nonzero});
+export const SavedDeploymentInput = z.union([CoreDeploymentInput,HiveLockDeploymentInput, DeploymentInput]);
 
 /** Build only the core infrastructure for launch, preserving legacy plan nonce ordering. */
 export async function reviewedDeployment(input: unknown, nonce: number) {
  const values = SavedDeploymentInput.parse(input);
  if (!('phase' in values)) return buildDeployment(values, nonce);
  if (!Number.isSafeInteger(nonce) || nonce < 0) throw Error('Invalid deployment nonce');
+ if(values.phase==='hive-lock'){
+  const address=getContractAddress({from:values.deployer,nonce:BigInt(nonce)});
+  return {version:3,phase:'hive-lock' as const,chainId:CONTRACT_CHAIN_ID,createdAt:Date.now(),input:values,
+   addresses:{HiveLock:address},transactions:[await encodeStep('HiveLock',[values.token],address,values.deployer,nonce)],governance:null};
+ }
  const names = ['Governance', 'MeasurementRegistry', 'SlipRoot'] as const;
  const predicted = (index: number) => getContractAddress({from: values.deployer, nonce: BigInt(nonce + index)});
  const addresses = {Governance: predicted(0), MeasurementRegistry: predicted(1), SlipRoot: predicted(2)};
@@ -34,7 +40,7 @@ export async function reviewedDeployment(input: unknown, nonce: number) {
   input: values, addresses, transactions, governance: null};
 }
 
-async function encodeStep(name: typeof deploymentNames[number], args: unknown[], expectedAddress: Hex, from: Hex, nonce: number) {
+async function encodeStep(name: typeof deploymentNames[number]|'HiveLock', args: unknown[], expectedAddress: Hex, from: Hex, nonce: number) {
  const artifact = JSON.parse(await readFile(new URL('../../contracts/out/' + name + '.json', import.meta.url), 'utf8'));
  const data = encodeDeployData({abi: artifact.abi, bytecode: `0x${artifact.evm.bytecode.object}`, args});
  return {name, expectedAddress, from, chainId: CONTRACT_CHAIN_ID, nonce, data, value: '0'};
@@ -52,8 +58,10 @@ export async function buildDeployment(input:unknown,nonce:number){
 }
 /** Check the chain and canonical USDC, then quote a plan using the pending deployer nonce. */
 export async function prepareDeployment(input:unknown){
- const values=CoreDeploymentInput.parse(input),rpc=createPublicClient({transport:http(config.ELYSIUM_RPC)});if(await rpc.getChainId()!==CONTRACT_CHAIN_ID)throw Error('Deployment requires Elysium mainnet');
- if(!await rpc.getCode({address:values.usdc})||await rpc.readContract({address:values.usdc,abi:tokenAbi,functionName:'decimals'})!==6)throw Error('USDC must be a deployed token with 6 decimals');
+ const values=z.union([CoreDeploymentInput,HiveLockDeploymentInput]).parse(input),rpc=createPublicClient({transport:http(config.ELYSIUM_RPC)});if(await rpc.getChainId()!==CONTRACT_CHAIN_ID)throw Error('Deployment requires Elysium mainnet');
+ const token=values.phase==='hive-lock'?values.token:values.usdc,decimals=values.phase==='hive-lock'?18:6;
+ const code=await rpc.getCode({address:token});
+ if(!code||code==='0x'||await rpc.readContract({address:token,abi:tokenAbi,functionName:'decimals'})!==decimals)throw Error('Deployment token must be deployed with the expected decimals');
  const nonce=await rpc.getTransactionCount({address:values.deployer,blockTag:'pending'}),plan=await reviewedDeployment(values,nonce);
  return {...plan,balance:String(await rpc.getBalance({address:values.deployer})),gasPrice:String(await rpc.getGasPrice())};
 }

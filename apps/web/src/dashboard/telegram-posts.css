@@ -1,0 +1,9 @@
+.telegram-posts { min-width:0; overflow-wrap:anywhere }
+.telegram-posts fieldset { min-width:0; padding:0; margin:16px 0; border:0 }
+.telegram-posts legend { margin-bottom:12px; color:var(--text) }
+.telegram-posts input:not([type=checkbox]) { width:100%; min-width:0 }
+.telegram-posts .actions { flex-wrap:wrap }
+.telegram-posts .actions button { white-space:normal }
+.telegram-posts .check-options label { min-height:32px }
+.telegram-post-status { margin-top:16px; color:var(--muted); font-size:13px }
+@media(max-width:480px){.telegram-posts .actions button { flex:1 1 100% }}

@@ -1,4 +1,6 @@
 import {registerCrewModels} from './crew-models.js';
+import {registerTelegramPosts} from './telegram-posts.js';
+import {registerDecisions} from './decisions.js';
 import {registerCrewDraft} from './crew-draft.js';
 import {CONTRACT_CHAIN_ID} from '../../packages/core/chain.js';
 import {assertProductionConfig} from '../../packages/core/production.js';
@@ -9,8 +11,11 @@ import {registerScan} from './scan.js';
 import {registerSecondOpinion} from './second-opinion.js';
 import {registerTrades} from './trades.js';
 import {registerTokens} from './tokens.js';
+import {registerHiveLock} from './hive-lock.js';
+import {crewLimitFor} from '../../packages/core/hive-lock.js';
 import {registerExits} from './exits.js';
 import {registerRescue} from './rescue.js';
+import {registerWatch} from './watch.js';
 import {registerHosting} from './hosting.js';
 import {registerSignerIdentity} from './signer-identity.js';
 import {registerWalletCheck,walletCheckRequestLog} from './wallet-check.js';
@@ -78,8 +83,12 @@ export async function createServer(db:Database){
   registerTrades(app,db,crew);
   registerExits(app,db,owner);
   registerRescue(app,owner);
+  registerWatch(app,db,owner);
   registerCrewModels(app,db,owner);
+  registerTelegramPosts(app,db,crew,local);
+  registerDecisions(app,db);
   registerCrewDraft(app,db,owner);
+  registerHiveLock(app,owner);
   /** Report execution prerequisites and return 503 when required services are unavailable. */
   app.get('/api/ready',async(_req,reply)=>{try{const status=await runtimeHealth(db);return reply.code(status.ok?200:503).send(status);}catch{return reply.code(503).send({ok:false,checks:[{id:'database',ok:false}]});}});
   /** Report API process liveness for the container health check. */
@@ -126,9 +135,14 @@ export async function createServer(db:Database){
     const who=await owner(req);await requireAccess(db,who);const {policy,signature}=z.strictObject({policy:Policy,signature:Signature}).parse(req.body);
     if(policy.owner!==who||policy.origin!==config.PUBLIC_ORIGIN||!await verifyPolicy(policy,signature))throw Error('Trading policy signature invalid');
     if(policy.plan==='crew'&&policy.markets.length>10)throw Error('A 3-scout crew can trade up to 10 markets');
-    const count=(await db.query<{n:string}>("SELECT count(*)::text n FROM crews WHERE owner=$1 AND policy->>'plan'='pro'",[who])).rows[0];if(policy.plan==='pro'&&Number(count.n)>=3)throw Error('Each wallet can run up to three 5-scout crews');
+    const crewLimit=policy.plan==='pro'?await crewLimitFor(who):0;
     const allowed=(await markets()).map(m=>m.name);if(policy.markets.some(m=>!allowed.includes(m)))throw Error('Unsupported market');
-    await db.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[policy.crewId,who,policy.account,JSON.stringify(policy),signature,Date.now()]);return {id:policy.crewId};
+    await db.transaction(async tx=>{
+     await tx.query('SELECT token FROM sessions WHERE owner=$1 ORDER BY token FOR UPDATE',[who]);
+     const count=(await tx.query<{n:string}>("SELECT count(*)::text n FROM crews WHERE owner=$1 AND policy->>'plan'='pro'",[who])).rows[0];
+     if(policy.plan==='pro'&&Number(count.n)>=crewLimit)throw Error('Your wallet has reached its 5-scout crew limit.');
+     await tx.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[policy.crewId,who,policy.account,JSON.stringify(policy),signature,Date.now()]);
+    });return {id:policy.crewId};
   });
   /** Read owned crew detail including venue state, journal, budget and readiness. */
   app.get<{Params:{id:string}}>('/api/crews/:id',async(req)=>{
@@ -178,9 +192,12 @@ export async function createServer(db:Database){
   /** Install the next signed policy generation after checking in-flight and open exposure. */
   app.post<{Params:{id:string}}>('/api/crews/:id/renew',async(req)=>{const old=await crew(req,req.params.id);const {policy,signature}=z.strictObject({policy:Policy,signature:Signature}).parse(req.body);
     if(policy.owner!==old.owner||policy.account!==old.account||policy.crewId!==old.id||policy.generation!==old.policy.generation+1||policy.origin!==config.PUBLIC_ORIGIN||!await verifyPolicy(policy,signature))throw Error('Renewal policy mismatch');
+    const upgrade=old.policy.plan!=='pro'&&policy.plan==='pro',crewLimit=upgrade?await crewLimitFor(old.owner):0;
     await db.transaction(async tx=>{
+      await tx.query('SELECT token FROM sessions WHERE owner=$1 ORDER BY token FOR UPDATE',[old.owner]);
       const locked=(await tx.query<Crew>('SELECT * FROM crews WHERE id=$1 FOR UPDATE',[old.id])).rows[0];
       if(!locked||hash(locked.policy)!==hash(old.policy))throw Error('Policy changed during renewal');
+      if(upgrade){const count=(await tx.query<{n:string}>("SELECT count(*)::text n FROM crews WHERE owner=$1 AND policy->>'plan'='pro'",[old.owner])).rows[0];if(Number(count.n)>=crewLimit)throw Error('Your wallet has reached its 5-scout crew limit.');}
       if((await tx.query("SELECT id FROM cards WHERE crew_id=$1 AND status='SENDING' LIMIT 1",[old.id])).rows.length)throw Error('Wait for the pending entry before renewal');
       if((await accountState(old.account)).assetPositions.some(p=>+p.position.szi!==0)||(await info.frontendOpenOrders({user:old.account})).length)throw Error('Close existing positions and cancel orders before key rotation');
       await tx.query('UPDATE crews SET policy=$2,signature=$3,paused=true WHERE id=$1',[old.id,JSON.stringify(policy),signature]);

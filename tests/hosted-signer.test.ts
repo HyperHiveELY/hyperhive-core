@@ -56,3 +56,24 @@ it('requires active registry approval before deriving keys when the compose has 
   await new Signer(db).init();expect(h.key).toHaveBeenCalledOnce();
  }finally{await db.close();}
 });
+
+it('leaves card roots pending by default, skips legacy deployments and reconciles confirmed posts',async()=>{
+ const db=await new Database('memory').init(),signer=new Signer(db);
+ Object.assign(signer,{slipKey:wallet,rootContract:wallet.address,local:false});
+ Object.assign(config,{ROOT_CONTRACT:wallet.address,LIVE_TRADING_ENABLED:'true',CARD_ROOTS_ENABLED:'false'});
+ h.write.mockReset();h.read.mockReset();h.receipt.mockResolvedValue({status:'success'});
+ try{
+  await db.query('INSERT INTO card_roots(hour,root,count) VALUES(1,$1,0)',[ZERO]);
+  h.read.mockImplementation(async({functionName})=>{if(functionName==='lastHour')return 0n;throw Error('Unknown selector');});
+  await signer.anchor();expect(h.read.mock.calls.map(([args])=>args.functionName)).toEqual(['lastHour']);expect(h.write).not.toHaveBeenCalled();
+  config.CARD_ROOTS_ENABLED='true';await signer.anchor();expect(h.write).not.toHaveBeenCalled();
+  expect((await db.query("SELECT * FROM events WHERE kind='card_anchor_skipped'")).rows).toHaveLength(1);
+  let last=0n;h.read.mockImplementation(async({functionName})=>functionName==='cardRoots'?[ZERO,0,1n,wallet.address]:functionName==='lastCardHour'?last:0n);
+  h.write.mockImplementation(async()=>{last=1n;return ZERO;});await signer.anchor();
+  expect(h.write).toHaveBeenCalledOnce();expect(h.write.mock.calls[0][0]).toMatchObject({functionName:'postCardRoot',args:[1n,ZERO,0]});
+  expect((await db.query<any>('SELECT status FROM card_roots')).rows[0].status).toBe('ANCHORED');
+  await db.query("UPDATE card_roots SET status='PENDING'");await signer.anchor();expect(h.write).toHaveBeenCalledOnce();
+  await db.query("UPDATE card_roots SET status='PENDING'");h.read.mockImplementation(async({functionName})=>functionName==='cardRoots'?[hash('different'),0,1n,wallet.address]:functionName==='lastCardHour'?1n:0n);
+  await expect(signer.anchor()).rejects.toThrow('differs');
+ }finally{await db.close();}
+});

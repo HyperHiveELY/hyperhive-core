@@ -1,5 +1,25 @@
 [
   {
+    "source": "apps/api/hive-lock.ts",
+    "method": "GET",
+    "url": "/api/hive-lock"
+  },
+  {
+    "source": "apps/api/decisions.ts",
+    "method": "GET",
+    "url": "/api/crews/:id/decisions"
+  },
+  {
+    "source": "apps/api/watch.ts",
+    "method": "GET",
+    "url": "/api/watch"
+  },
+  {
+    "source": "apps/api/watch.ts",
+    "method": "POST",
+    "url": "/api/watch"
+  },
+  {
     "source": "apps/api/signer-identity.ts",
     "method": "GET",
     "url": "/api/signer/identity"
@@ -153,5 +173,25 @@
     "source": "apps/api/trades.ts",
     "method": "GET",
     "url": "/api/crews/:id/trades/:tradeId"
+  },
+  {
+    "source": "apps/api/telegram-posts.ts",
+    "method": "GET",
+    "url": "/api/crews/:id/telegram-posts"
+  },
+  {
+    "source": "apps/api/telegram-posts.ts",
+    "method": "POST",
+    "url": "/api/crews/:id/telegram-posts"
+  },
+  {
+    "source": "apps/api/telegram-posts.ts",
+    "method": "POST",
+    "url": "/api/crews/:id/telegram-posts/test"
+  },
+  {
+    "source": "apps/api/telegram-posts.ts",
+    "method": "POST",
+    "url": "/api/setup/telegram-posts"
   }
 ]

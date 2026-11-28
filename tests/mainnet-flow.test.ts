@@ -14,6 +14,7 @@ import * as settings from '../packages/core/integration-settings.js';
 import * as benefits from '../packages/core/entitlements.js';
 import {ChatCompletionsProvider} from '../packages/ai/chat.js';
 import {think} from '../packages/ai/crew.js';
+import {decisionPage} from '../packages/core/decision-log.js';
 import {tokenBalance} from '../packages/core/tokens.js';
 import {verifyChain} from '../packages/core/proof.js';
 import {classifyProtection} from '../packages/core/protection.js';
@@ -64,6 +65,7 @@ it('meters AI, signs an entry and both protections, recovers after restart, paus
  Object.assign(config,{AI_TRIAL_HOURS:0});const t=await setup();try{
   const signer=t.makeSigner();const card=await t.enter(signer);
   expect((await t.db.query<any>('SELECT status FROM cards WHERE id=$1',[card.id])).rows[0].status).toBe('FILLED');
+  expect((await decisionPage(t.db,t.c.id)).decisions[0].history.map(r=>r.outcome)).toEqual(['PROPOSED','PASSED','EXECUTED']);
   expect((await tokenBalance(t.db,t.c.owner)).available).toBeLessThan(5000);
   expect(t.exchange.order).toHaveBeenCalledOnce();expect(t.open()).toHaveLength(2);
   expect(t.exchange.order.mock.calls[0][0].orders.map((o:any)=>o.r)).toEqual([false,true,true]);
@@ -324,4 +326,14 @@ it('executes only cards signed by the configured card signer',async()=>{
   expect((await u.db.query<any>('SELECT status,reason FROM cards WHERE id=$1',[id])).rows[0]).toMatchObject({status:'REJECTED',reason:'Card is not signed by the configured card signer'});
   expect(u.exchange.order).not.toHaveBeenCalled();
  }finally{await u.db.close();}
+});
+
+it('keeps a passed idea in the public log when sizing rejects it',async()=>{
+ const t=await setup();try{
+  const signer=t.makeSigner(),card=await t.ai();await t.control('resume');t.state.withdrawable='0';(signer as any).entryTimes.set(card.id,0);
+  await signer.enter(t.c);
+  const row=(await decisionPage(t.db,t.c.id)).decisions[0];
+  expect(row.history.map(r=>r.outcome)).toEqual(['PROPOSED','PASSED','REJECTED_BY_SIZER']);
+  expect(row.reasonCode).toBe('SIZING_LIMIT');expect(t.exchange.order).not.toHaveBeenCalled();
+ }finally{await t.db.close();}
 });
