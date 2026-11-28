@@ -46,7 +46,6 @@ contract AccountingHandler {
         pool=new AuditorStake(bond,roots,100,usd);
         roots.setAuditor(address(pool));
         bytes32 measurement=keccak256("fixture");
-        registry.propose(measurement);
         clock.warp(block.timestamp+48 hours);
         registry.activate(measurement);registry.setPoster(address(this),measurement,measurement);
         burner=new BuyBurn(address(this),usd,bond);

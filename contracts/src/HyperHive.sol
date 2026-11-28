@@ -19,26 +19,21 @@ contract HIVE is ERC20 {
     function burn(uint256 amount) external {_burn(msg.sender,amount);}
 }
 contract MeasurementRegistry is Ownable2Step {
-    uint256 public constant DELAY=48 hours;
-    mapping(bytes32=>uint256) public proposedAt;
     mapping(bytes32=>bool) public active;
     mapping(address=>bytes32) public posterMeasurement;
     mapping(address=>bytes32) public posterQuote;
     address public immutable guardian;
-    event Proposed(bytes32 indexed measurement,uint256 activateAt);
     event Activated(bytes32 indexed measurement);
     event Retired(bytes32 indexed measurement);
     event PosterSet(address indexed poster,bytes32 indexed measurement,bytes32 quoteHash);
     constructor(address admin,address guardian_) Ownable(admin){require(guardian_!=address(0));guardian=guardian_;}
-    /// @notice Start the measurement activation delay.
-    function propose(bytes32 m) external onlyOwner {require(m!=bytes32(0));proposedAt[m]=block.timestamp+DELAY;emit Proposed(m,proposedAt[m]);}
-    /// @notice Activate a proposed measurement after its delay.
-    function activate(bytes32 m) external {require(proposedAt[m]!=0&&block.timestamp>=proposedAt[m]);delete proposedAt[m];active[m]=true;emit Activated(m);}
-    /// @notice Disable the measurement and cancel any pending activation.
-    function retire(bytes32 m) external {require(msg.sender==guardian||msg.sender==owner());active[m]=false;delete proposedAt[m];emit Retired(m);}
-    // The admin must be an external 48-hour TimelockController. Quote verification is off-chain.
-    /// @notice Bind a signer to its approved measurement and reviewed quote.
-    function setPoster(address p,bytes32 m,bytes32 q) external onlyOwner {require(p!=address(0)&&active[m]&&q!=bytes32(0));posterMeasurement[p]=m;posterQuote[p]=q;emit PosterSet(p,m,q);}
+    /// @notice Approve a measurement at once. Every change is a public on-chain event.
+    function activate(bytes32 m) external onlyOwner {require(m!=bytes32(0));active[m]=true;emit Activated(m);}
+    /// @notice Disable a measurement.
+    function retire(bytes32 m) external {require(msg.sender==guardian||msg.sender==owner());active[m]=false;emit Retired(m);}
+    // Quote verification is off-chain.
+    /// @notice Bind a signer to a measurement and reviewed quote, approving the measurement in the same call.
+    function setPoster(address p,bytes32 m,bytes32 q) external onlyOwner {require(p!=address(0)&&m!=bytes32(0)&&q!=bytes32(0));if(!active[m]){active[m]=true;emit Activated(m);}posterMeasurement[p]=m;posterQuote[p]=q;emit PosterSet(p,m,q);}
     /// @notice Return whether a poster’s bound measurement is active.
     function approved(address p) external view returns(bool){return active[posterMeasurement[p]];}
 }

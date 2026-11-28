@@ -11,7 +11,6 @@ contract RegistryLifecycleTest {
         SlipRoot roots = new SlipRoot(address(this), registry);
         bytes32 measurement = keccak256("measurement");
         bytes32 leaf = keccak256("entry");
-        registry.propose(measurement);
         clock.warp(block.timestamp + 48 hours);
         registry.activate(measurement);
         registry.setPoster(address(this), measurement, leaf);

@@ -1,3 +1,4 @@
+import {minimumOrderAuthority,attestMinimumOrder} from './minimum-orders.js';
 import {assertProductionConfig} from '../../packages/core/production.js';
 import {config} from '../../packages/core/config.js';
 import {collectRecordMetrics} from '../../packages/core/record-metrics.js';
@@ -14,7 +15,7 @@ assertProductionConfig(config);
 const isLocal=localMode();
 const db=await new Database().init();const release=await db.lock('hyperhive/worker');if(!release)throw Error('Worker already running');
 let cycleStartedAt=0,crewCount=0;
-const pulse=setInterval(()=>{heartbeat(db,'worker',{crews:crewCount,cycleStartedAt}).catch(()=>{});},30000);pulse.unref();
+const pulse=setInterval(()=>{heartbeat(db,'worker',{crews:crewCount,cycleStartedAt,minimumOrderAuthority:minimumOrderAuthority()}).catch(()=>{});},30000);pulse.unref();
 let stop=false;let wake:()=>void=()=>{};
 function shutdown(){stop=true;wake();}
 process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
@@ -28,6 +29,9 @@ try{while(!stop){
     try{await auditCrew(db,crew);await storeRecord(db,crew.id);}catch(e){await event(db,crew.id,'audit_error',(e as Error).message);}
     try{await collectRecordMetrics(db,crew);}catch(e){await event(db,crew.id,'metrics_error',(e as Error).message);}
     if(!(await accessStatus(db,crew.owner)).eligible||crew.paused||!await verifyPolicy(crew.policy,crew.signature))continue;
+    if(crew.id===config.MINIMUM_HYPE_CREW_ID){
+      try{await attestMinimumOrder(db,crew);}catch(e){await event(db,crew.id,'owner_trade_error',(e as Error).message);}
+    }
     if(!await meteringReady(db)||!await aiCreditAccess(db,crew.owner))continue;
     if((await db.query('SELECT crew_id FROM paper_accounts WHERE crew_id=$1',[crew.id])).rows.length)continue;
     const lenses=crew.policy.plan==='pro'?['trend','crowding','levels','reversion','volbreak']:['trend','crowding','levels'];

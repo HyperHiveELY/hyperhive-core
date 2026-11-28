@@ -52,7 +52,7 @@ export async function think(db:Database,crew:Crew,market:Snapshot|Snapshot[],len
   const attestation=config.CARD_SIGNING_KEY?await signCard(config.CARD_SIGNING_KEY as Hex,{id,crewId:crew.id,body,verdict,createdAt:now}):null;
   await db.transaction(async tx=>{
     await tx.query('SELECT id FROM crews WHERE id=$1 FOR UPDATE',[crew.id]);
-    if(verdict.verdict==='PASS'&&(await tx.query("SELECT id FROM cards WHERE crew_id=$1 AND body->>'source'='owner' AND status IN ('READY','SENDING') LIMIT 1",[crew.id])).rows.length)return;
+    if(verdict.verdict==='PASS'&&(await tx.query("SELECT id FROM cards WHERE crew_id=$1 AND body->>'source'='owner' AND (status IN ('READY','SENDING') OR (status='AWAITING_ATTESTATION' AND (body->'authorization'->>'issuedAt')::double precision>$2)) LIMIT 1",[crew.id,Date.now()-300000])).rows.length)return;
     await tx.query('INSERT INTO cards(id,crew_id,body,lens,evidence,verdict,status,reason,created_at,updated_at,attestation) VALUES($1,$2,$3,$4,$5,$6,$7,NULL,$8,$8,$9)',[id,crew.id,JSON.stringify(body),lens,JSON.stringify({market:m,scout:body.model,skeptic:body.skepticModel,skepticPromptHash:body.skepticPromptHash}),JSON.stringify(verdict),verdict.verdict==='PASS'?'READY':'KILLED',now,attestation&&JSON.stringify(attestation)]);
     await event(tx,crew.id,verdict.verdict==='PASS'?'idea':'rejected',`${m.market}: ${verdict.reasons.join('; ')}`);
   });

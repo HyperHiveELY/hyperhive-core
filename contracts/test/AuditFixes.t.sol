@@ -21,7 +21,7 @@ contract AuditFixesTest {
         pool=new AuditorStake(bond,roots,100,reward);
         roots.setAuditor(address(pool));
         bytes32 m=keccak256("measurement");
-        registry.propose(m);clock.warp(block.timestamp+48 hours);registry.activate(m);registry.setPoster(address(this),m,m);
+        clock.warp(block.timestamp+48 hours);registry.activate(m);registry.setPoster(address(this),m,m);
         for(uint256 i;i<3;i++){ops[i]=new OperatorFixture(bond,pool);bond.transfer(address(ops[i]),1000);ops[i].deposit(1000);}
     }
 

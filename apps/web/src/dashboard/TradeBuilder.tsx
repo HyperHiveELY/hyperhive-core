@@ -1,3 +1,4 @@
+import type {MinimumBuy} from '../../../../packages/core/minimum-buy.js';
 import {uiText} from "../i18n/language.js";
 import React,{useEffect,useRef,useState} from 'react';
 import type {Crew} from '../../../../packages/core/domain.js';
@@ -17,11 +18,11 @@ export function readTradeIntent():TradeIntent|null{
  try{const saved=JSON.parse(sessionStorage.getItem(INTENT_KEY)??'null');if(saved&&typeof saved==='object'&&!Array.isArray(saved))return saved;}catch{}return null;
 }
 export function saveTradeIntent(intent:TradeIntent|null){try{if(intent)sessionStorage.setItem(INTENT_KEY,JSON.stringify(intent));else sessionStorage.removeItem(INTENT_KEY);}catch{}}
-type Preview={ok:boolean;reason?:string;mode:TradeMode;mark:number;atr:number;suggestedStop:number;checkedAt:number;policyHash:string;sizing?:Sizing};
+type Preview={ok:boolean;reason?:string;mode:TradeMode;mark:number;atr:number;suggestedStop:number;checkedAt:number;policyHash:string;minimumBuy?:MinimumBuy;sizing?:Sizing};
 type Status={id:string;status:string;reason?:string|null;mode?:TradeMode};
 type Props={api:Api;owner:string;crews:Crew[];selected:string;intent:TradeIntent;onClose:()=>void;onWallet:(intent:TradeIntent)=>void;onCreate:(intent:TradeIntent)=>void;onSetup:(intent:TradeIntent)=>void;onCrew:(id:string)=>void};
 const dollars=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:n<1?6:2}).format(n);
-const labels:Record<string,string>={READY:'Pending',SENDING:'Sent',FILLED:'Filled',UNFILLED:'Not filled',REJECTED:'Rejected',EXPIRED:'Expired',KILLED:'Rejected'};
+const labels:Record<string,string>={AWAITING_ATTESTATION:'Pending',READY:'Pending',SENDING:'Sent',FILLED:'Filled',UNFILLED:'Not filled',REJECTED:'Rejected',EXPIRED:'Expired',KILLED:'Rejected'};
 export function TradeBuilder(p:Props){
  const initial=p.crews.find(c=>c.id===p.intent.crewId)??p.crews.find(c=>c.id===p.selected&&(!p.intent.market||c.policy.markets.includes(p.intent.market)))??p.crews.find(c=>p.intent.market&&c.policy.markets.includes(p.intent.market))??p.crews[0];
  const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??initial?.policy.markets[0]??''),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
@@ -41,7 +42,7 @@ export function TradeBuilder(p:Props){
   const timer=setTimeout(update,250),interval=setInterval(update,6000);return()=>{cancelled=true;clearTimeout(timer);clearInterval(interval);};
  },[p.api,p.owner,crew,market,side,stop,sent?.id,retry]);
  useEffect(()=>{
-  if(!sent||!['READY','SENDING'].includes(sent.status))return;let cancelled=false;
+  if(!sent||!['AWAITING_ATTESTATION','READY','SENDING'].includes(sent.status))return;let cancelled=false;
   const update=async()=>{try{const result:Status=await p.api(`/crews/${crewId}/trades/${sent.id}`);if(!cancelled){setSent(current=>({...current,...result}));setError('');}}catch(e){if(!cancelled)setError('Status is unavailable. '+(e as Error).message);}};
   const timer=setInterval(update,4000);return()=>{cancelled=true;clearInterval(timer);};
  },[p.api,crewId,sent?.id,sent?.status]);
@@ -55,7 +56,7 @@ export function TradeBuilder(p:Props){
    if(Date.now()-preview.checkedAt>10000)throw Error('Prices are out of date. Wait for a fresh preview');
    const {address,client}=await connect();if(address.toLowerCase()!==p.owner.toLowerCase())throw Error('Connect the wallet that owns this crew');
    if(!request.current){
-    const body={card:{market,side,invalidationPx:Number(stop),horizonH:horizon,why:'Placed by you'},nonce:crypto.randomUUID(),issuedAt:Date.now()};
+    const body={card:{market,side,invalidationPx:Number(stop),horizonH:horizon,why:'Placed by you',...(preview.minimumBuy?{minimumBuy:preview.minimumBuy}:{})},nonce:crypto.randomUUID(),issuedAt:Date.now()};
     const signature=await client.signMessage({message:ownerTradeMessage(crew.id,hash(crew.policy),preview.mode,body)});
     request.current={crewId:crew.id,body:{...body,signature}};
    }
@@ -71,7 +72,7 @@ export function TradeBuilder(p:Props){
   <h2 id="trade-builder-title">{sent?`${market} ${side}`:uiText("New trade")}</h2>
   <p className="trade-builder-intro">{sent?uiText("Sent to your crew. Stop and take-profit go on with the entry."):uiText("Choose a direction. Your crew sizes the trade within your limits.")}</p>
   {!p.owner?<div className="trade-builder-empty"><p>{uiText("Connect or unlock your wallet to choose a crew. Your trade idea stays here.")}</p><button className="primary" onClick={()=>p.onWallet(intent())}>{uiText("Connect wallet")}</button></div>:!p.crews.length?<div className="trade-builder-empty"><p>{uiText("Create a crew first. Your trade idea will be ready when you return.")}</p><button className="primary" onClick={()=>p.onCreate(intent())}>{uiText("Create crew")}</button></div>:sent?<>
-   <div className="trade-builder-status" role="status"><b>{labels[sent.status]??uiText(sent.status)}</b><span>{uiText(sent.reason)??(sent.status==='READY'?uiText("Your crew is checking the trade. Keep this sheet open for updates."):sent.status==='SENDING'?uiText("Waiting for the entry to be confirmed."):sent.status==='FILLED'?sent.mode==='paper'?uiText("Recorded with virtual funds."):uiText("Your entry has filled."):sent.status==='UNFILLED'?uiText("The entry did not fill. No new position was opened."):uiText("Check your crew’s activity for details."))}</span></div>
+   <div className="trade-builder-status" role="status"><b>{labels[sent.status]??uiText(sent.status)}</b><span>{uiText(sent.reason)??(['READY','AWAITING_ATTESTATION'].includes(sent.status)?uiText("Your crew is checking the trade. Keep this sheet open for updates."):sent.status==='SENDING'?uiText("Waiting for the entry to be confirmed."):sent.status==='FILLED'?sent.mode==='paper'?uiText("Recorded with virtual funds."):uiText("Your entry has filled."):sent.status==='UNFILLED'?uiText("The entry did not fill. No new position was opened."):uiText("Check your crew’s activity for details."))}</span></div>
    <p className="trade-builder-disclaimer">{uiText("Not financial advice")}{sent.mode==='paper'?uiText(" · Virtual funds only"):''}</p>
    {error&&<p role="alert" className="negative">{uiText(error)}</p>}
    <button className="primary trade-builder-submit" onClick={()=>{p.onClose();p.onCrew(crewId);}}>{uiText("View crew")}</button>
@@ -88,7 +89,7 @@ export function TradeBuilder(p:Props){
     </details>
    </fieldset>
    <div className="trade-builder-preview" aria-live="polite" aria-busy={loading}>
-    {loading?<p>{uiText("Checking size and prices…")}</p>:error?<p role="alert" className="negative">{uiText(error)}</p>:preview&&!preview.ok?<p>{uiText(preview.reason)}</p>:s?<><div><span>{uiText("Size")}</span><b>{dollars(s.notional)}</b><span>{uiText("Leverage")}</span><b>{s.leverage}{uiText("x")}</b><span>{uiText("Stop")}</span><b>{dollars(s.stop)}</b><span>{uiText("Take-profit")}</span><b>{dollars(s.tp)}</b></div><p>{uiText("Most you can lose ≈ ")}<strong>{dollars(s.risk)}</strong></p><small>{uiText("Estimate at the stop, including fees. Gaps and slippage can increase losses. Size updates again when your crew places the trade.")}</small></>:<p>{uiText("Choose a market to see your trade size.")}</p>}
+    {loading?<p>{uiText("Checking size and prices…")}</p>:error?<p role="alert" className="negative">{uiText(error)}</p>:preview&&!preview.ok?<p>{uiText(preview.reason)}</p>:s?<><div>{preview?.minimumBuy&&<><span>{uiText("Buy quantity")}</span><b>{preview.minimumBuy.quantity} HYPE</b><span>{uiText("Maximum entry price")}</span><b>${preview.minimumBuy.maxPrice}</b></>}<span>{uiText("Size")}</span><b>{dollars(s.notional)}</b><span>{uiText("Leverage")}</span><b>{s.leverage}{uiText("x")}</b><span>{uiText("Stop")}</span><b>{dollars(s.stop)}</b><span>{uiText("Take-profit")}</span><b>{dollars(s.tp)}</b></div><p>{uiText("Most you can lose ≈ ")}<strong>{dollars(s.risk)}</strong></p><small>{preview?.minimumBuy?uiText("Your signature fixes the order quantity and maximum entry price. Fees are additional. The order can expire or fill partially."):uiText("Estimate at the stop, including fees. Gaps and slippage can increase losses. Size updates again when your crew places the trade.")}</small></>:<p>{uiText("Choose a market to see your trade size.")}</p>}
    </div>
    <p className="trade-builder-disclaimer">{uiText("Not financial advice")}{preview?.mode==='paper'?uiText(" · Virtual funds only"):''}</p>
    {preview&&!preview.ok&&<button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onSetup(intent())}>{uiText("Open crew setup · keep this idea")}</button>}

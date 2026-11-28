@@ -1,7 +1,9 @@
 import {beforeAll,beforeEach,afterAll,afterEach,it,expect,vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {generatePrivateKey,privateKeyToAccount} from 'viem/accounts';
-import {Database} from '../packages/core/db.js';
+import {Database,heartbeat} from '../packages/core/db.js';
+import {minimumHypeBuy,boundHypeBuy} from '../packages/core/minimum-buy.js';
+import {attestMinimumOrder,minimumOrderAuthority} from '../apps/worker/minimum-orders.js';
 import {config} from '../packages/core/config.js';
 import {createServer} from '../apps/api/server.js';
 import {crew,wallet,market} from './fixtures.js';
@@ -31,7 +33,7 @@ async function paper(){await db.query('UPDATE crews SET paused=true');c.paused=t
 beforeAll(async()=>{db=await new Database('memory').init();app=await createServer(db);});
 beforeEach(async()=>{
  Object.assign(config,{...original,NODE_ENV:'test',LIVE_TRADING_ENABLED:'true',SIGNER_MODE:'phala',CARD_SIGNING_KEY:cardKey,CARD_SIGNER_ADDRESS:cardSigner.address,BUILDER_ADDRESS:undefined});
- for(const table of ['owner_trade_nonces','paper_events','paper_accounts','cards','controls','positions','slips','identities','events','sessions','crews'])await db.query('DELETE FROM '+table);
+ for(const table of ['heartbeats','owner_trade_nonces','paper_events','paper_accounts','cards','controls','positions','slips','identities','events','sessions','crews'])await db.query('DELETE FROM '+table);
  c=await crew();c.paused=false;
  await db.query('INSERT INTO crews(id,owner,account,policy,signature,paused,created_at) VALUES($1,$2,$3,$4,$5,false,$6)',[c.id,c.owner,c.account,JSON.stringify(c.policy),c.signature,c.created_at]);
  await db.query('INSERT INTO sessions VALUES($1,$2,$3)',[createHash('sha256').update(cookies.hh_session).digest('hex'),c.owner,Date.now()+60000]);
@@ -107,15 +109,75 @@ it('rejects paper execution if paused or resumed after admission, or if the card
  const a=await paper();const r=await post(await signed({},'paper'));a.revision++;await savePaper(db,c.id,a);await executeOwnerPaperTrade(db,c,async()=>quote());expect((await get('/'+r.json().id)).json().status).toBe('REJECTED');
  const next=await post(await signed({},'paper'));await db.query("UPDATE cards SET body=jsonb_set(body,'{card,horizonH}','72') WHERE id=$1",[next.json().id]);await executeOwnerPaperTrade(db,c,async()=>quote());expect((await get('/'+next.json().id)).json()).toMatchObject({status:'REJECTED',reason:'Trade signature is invalid'});expect((await readPaper(db,c.id))?.positions).toHaveLength(0);
 });
-it('runs an owner card through the unchanged live signer with a signed entry and both bracket orders',async()=>{
- const response=await post(await signed());expect(response.statusCode).toBe(200);const id=response.json().id;
+async function enableMinimumOrder(){
+ config.MINIMUM_HYPE_CREW_ID=c.id;config.MEASUREMENT_HASH=ZERO;
+ c.policy={...c.policy,markets:['HYPE']};c.signature=await wallet.signMessage({message:policyMessage(c.policy)});
+ await db.query('UPDATE crews SET policy=$1,signature=$2',[JSON.stringify(c.policy),c.signature]);
+ const nonce=crypto.randomUUID(),at=Date.now();
+ await db.query('UPDATE controls SET nonce=$1,signature=$2,policy_hash=$3,issued_at=$4',[nonce,await wallet.signMessage({message:controlMessage(c.id,'resume',nonce,hash(c.policy),at)}),hash(c.policy),at]);
+ vi.mocked(venue.snapshot).mockImplementation(async()=>({...quote(),market:'HYPE',mark:62.5,atr:.6,szDecimals:2}));
+ vi.mocked(venue.markets).mockResolvedValue([{name:'HYPE'}] as any);
+ vi.spyOn(venue.info,'l2Book').mockImplementation(async()=>({time:Date.now(),levels:[[],[{px:'62.5',sz:'10'}]]}) as any);
+ await heartbeat(db,'worker',{minimumOrderAuthority:minimumOrderAuthority()});
+ await heartbeat(db,'signer',{liveEnabled:true,mode:'phala',measurement:ZERO,minimumHypeBuy:1});
+ config.CARD_SIGNING_KEY=undefined;
+}
+it('keeps the minimum path closed without matching services, crew or signed quantity',async()=>{
+ await enableMinimumOrder();
+ const body={...card,market:'HYPE',invalidationPx:61,minimumBuy:{quantity:'0.16',maxPrice:'62.5'}};
+ expect((await post(await signed({card:{...card,market:'HYPE',invalidationPx:61}}))).statusCode).toBe(400);
+ const valid=await signed({card:body});expect((await post({...valid,card:{...body,minimumBuy:{...body.minimumBuy,quantity:'0.2'}}})).statusCode).toBe(400);
+ await heartbeat(db,'signer',{liveEnabled:true,mode:'phala',measurement:ZERO});
+ expect((await get('/preview?market=HYPE&side=long')).json().ok).toBe(false);expect((await post(valid)).statusCode).toBe(400);
+ config.MINIMUM_HYPE_CREW_ID=crypto.randomUUID();
+ expect((await post(valid)).statusCode).toBe(400);expect((await db.query('SELECT * FROM cards')).rows).toHaveLength(0);
+});
+it('refuses an altered pending request and never attests an expired owner signature',async()=>{
+ await enableMinimumOrder();
+ const trade={...card,market:'HYPE',invalidationPx:61,minimumBuy:{quantity:'0.16',maxPrice:'62.5'}};
+ const first=await post(await signed({card:trade}));
+ expect(first.json().status).toBe('AWAITING_ATTESTATION');
+ await db.query("UPDATE cards SET body=jsonb_set(body,'{card,minimumBuy,quantity}',to_jsonb($2::text)) WHERE id=$1",[first.json().id,'0.17']);
+ config.CARD_SIGNING_KEY=cardKey;await attestMinimumOrder(db,c);
+ expect((await get('/'+first.json().id)).json().status).toBe('REJECTED');
+ const request=await signed({card:trade,issuedAt:Date.now()-290000});
+ const second=await post(request);expect(second.statusCode).toBe(200);
+ const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+15000);
+ expect((await get('/'+second.json().id)).json().status).toBe('EXPIRED');
+ await attestMinimumOrder(db,c);clock.mockRestore();
+ expect((await get('/'+second.json().id)).json().status).toBe('REJECTED');
+ expect((await db.query('SELECT id FROM cards WHERE attestation IS NOT NULL')).rows).toHaveLength(0);
+});
+it('rounds up to the minimum lot and refuses a larger quantity, a higher limit or insufficient permitted size',()=>{
+ const m={...quote(),market:'HYPE',mark:62.49,szDecimals:2};
+ const buy=minimumHypeBuy('62.49',m);expect(buy.quantity).toBe('0.17');
+ const sizing={size:1,leverage:1,risk:.3,notional:62.49,distance:.2,stop:61,tp:64};
+ expect(boundHypeBuy(sizing,m,buy).size).toBe(.17);
+ expect(()=>boundHypeBuy(sizing,m,{...buy,quantity:'0.18'})).toThrow(/minimum/);
+ expect(()=>boundHypeBuy(sizing,{...m,mark:60},buy)).toThrow(/limits/);
+ expect(()=>boundHypeBuy({...sizing,size:.16},m,buy)).toThrow(/limits/);
+});
+it.each(['BTC','HYPE'])('routes the signed %s entry and both bracket orders through the signer',async coin=>{
+ let body=await signed();
+ if(coin==='HYPE'){
+  await enableMinimumOrder();
+  const preview=(await get('/preview?market=HYPE&side=long')).json();expect(preview).toMatchObject({ok:true,minimumBuy:{quantity:'0.16',maxPrice:'62.5'}});
+  body=await signed({card:{...card,market:coin,invalidationPx:61,minimumBuy:preview.minimumBuy}});
+ }
+ const response=await post(body);expect(response.statusCode).toBe(200);const id=response.json().id;
+ if(coin==='HYPE'){
+  expect(response.json().status).toBe('AWAITING_ATTESTATION');
+  config.CARD_SIGNING_KEY=cardKey;await attestMinimumOrder(db,c);
+  expect((await get('/'+id)).json().status).toBe('READY');
+ }
  let filled=false;let orders:any[]=[];
  const fills:any[]=[];
- vi.mocked(venue.accountState).mockImplementation(async()=>({marginSummary:{accountValue:'500'},withdrawable:'400',assetPositions:filled?[{position:{coin:'BTC',szi:orders[0].s,entryPx:'60000',cumFunding:{sinceOpen:'0'}}}]:[]} as any));
+ vi.mocked(venue.accountState).mockImplementation(async()=>({marginSummary:{accountValue:'500'},withdrawable:'400',assetPositions:filled?[{position:{coin,szi:orders[0].s,entryPx:coin==='HYPE'?'62.5':'60000',cumFunding:{sinceOpen:'0'}}}]:[]} as any));
  vi.mocked(venue.allFills).mockImplementation(async()=>fills);
- vi.spyOn(venue.info,'extraAgents').mockResolvedValue([{address:wallet.address}] as any);vi.spyOn(venue.info,'meta').mockResolvedValue({universe:[{name:'BTC'}]} as any);vi.spyOn(venue.info,'frontendOpenOrders').mockImplementation(async()=>orders.slice(1).map((o,i)=>({coin:'BTC',oid:i+2,side:o.b?'B':'A',sz:o.s,origSz:o.s,triggerPx:o.t.trigger.triggerPx,timestamp:Date.now(),reduceOnly:o.r,isTrigger:true,isPositionTpsl:false,orderType:o.t.trigger.tpsl==='sl'?'Stop Market':'Take Profit Market'})) as any);
- const exchange={updateLeverage:vi.fn(async()=>({status:'ok'})),order:vi.fn(async(args:any)=>{orders=args.orders;filled=true;fills.push({oid:1,tid:1,coin:'BTC',time:Date.now(),startPosition:'0',side:'B',sz:orders[0].s,closedPnl:'0',fee:'.01'});return {status:'ok',response:{type:'order',data:{statuses:[{filled:{oid:1,totalSz:orders[0].s,avgPx:'60000'}},{resting:{oid:2}},{resting:{oid:3}}]}}};})};
+ vi.spyOn(venue.info,'extraAgents').mockResolvedValue([{address:wallet.address}] as any);vi.spyOn(venue.info,'meta').mockResolvedValue({universe:[{name:coin}]} as any);vi.spyOn(venue.info,'frontendOpenOrders').mockImplementation(async()=>orders.slice(1).map((o,i)=>({coin,oid:i+2,side:o.b?'B':'A',sz:o.s,origSz:o.s,triggerPx:o.t.trigger.triggerPx,timestamp:Date.now(),reduceOnly:o.r,isTrigger:true,isPositionTpsl:false,orderType:o.t.trigger.tpsl==='sl'?'Stop Market':'Take Profit Market'})) as any);
+ const exchange={updateLeverage:vi.fn(async()=>({status:'ok'})),order:vi.fn(async(args:any)=>{orders=args.orders;filled=true;fills.push({oid:1,tid:1,coin,time:Date.now(),startPosition:'0',side:'B',sz:orders[0].s,closedPnl:'0',fee:'.01'});return {status:'ok',response:{type:'order',data:{statuses:[{filled:{oid:1,totalSz:orders[0].s,avgPx:coin==='HYPE'?'62.5':'60000'}},{resting:{oid:2}},{resting:{oid:3}}]}}};})};
  const signer=new Signer(db);Object.assign(signer,{slipKey:wallet,measurement:LOCAL_MEASUREMENT,rootContract:LOCAL_ROOT,local:true});vi.spyOn(signer as any,'key').mockResolvedValue(wallet);vi.spyOn(signer as any,'client').mockResolvedValue(exchange);(signer as any).entryTimes.set(id,0);await signer.enter(c);
  expect((await get('/'+id)).json().status).toBe('FILLED');expect(exchange.order).toHaveBeenCalledOnce();expect(orders.map(o=>o.r)).toEqual([false,true,true]);expect(orders.slice(1).map(o=>o.t.trigger.tpsl)).toEqual(['tp','sl']);expect(exchange.order.mock.calls[0][0].grouping).toBe('normalTpsl');
+ if(coin==='HYPE'){expect(orders[0]).toMatchObject({s:'0.16',p:'62.5',b:true});expect(orders.slice(1).map(o=>o.s)).toEqual(['0.16','0.16']);}
  const slips=(await db.query<any>('SELECT * FROM slips ORDER BY seq')).rows;expect(slips.map(s=>s.body.kind)).toEqual(['CONTROL','LEVERAGE','ENTRY','TP','SL']);expect(await verifyChain(slips)).toBe(true);
 });

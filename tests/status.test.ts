@@ -9,7 +9,7 @@ beforeEach(()=>{
  h.chain.mockResolvedValue(99901);
  h.read.mockImplementation(async({functionName,args,blockNumber})=>{
   expect(blockNumber).toBe(123n);
-  const values:Record<string,unknown>={lastHour:100n,auditor:zeroAddress,registry,owner:registry,crewCount:0n,getMinDelay:172800n,posterMeasurement:code,posterQuote:code,approved:true,active:true,proposedAt:0n,symbol:'HIVE',decimals:18,totalSupply:1000000000000000000000000000n};
+  const values:Record<string,unknown>={lastHour:100n,auditor:zeroAddress,registry,owner:registry,crewCount:0n,getMinDelay:172800n,posterMeasurement:code,posterQuote:code,approved:true,active:true,symbol:'HIVE',decimals:18,totalSupply:1000000000000000000000000000n};
   if(functionName==='slips')return [zeroHash,zeroHash,0,args[0]>=98n?1800000000n:0n,poster];
   if(!(functionName in values))throw Error('Unexpected read');return values[functionName];
  });
@@ -30,7 +30,7 @@ it('reports public reads, zero Auditor, empty hours and registry measurements wi
  const report=await collectStatus(request,()=>new Date('2026-01-01T00:00:00Z'));
  expect(report.complete).toBe(true);expect(report.rows).toHaveLength(7);
  const chain=report.rows.find(r=>r.check==='Elysium roots and registry');
- expect(chain?.data).toMatchObject({blockNumber:'123',auditor:zeroAddress,crews:'0',firstHour:98,lastHour:100,emptyHours:3,sampledHours:3,measurements:[{measurement:code,active:true,activationAt:'0'}],publishedRootMatches:true});
+ expect(chain?.data).toMatchObject({blockNumber:'123',auditor:zeroAddress,crews:'0',firstHour:98,lastHour:100,emptyHours:3,sampledHours:3,registryOwner:registry,measurements:[{measurement:code,active:true}],publishedRootMatches:true});
  const serialized=JSON.stringify(report);expect(serialized).not.toContain('localProjectFolder');expect(serialized).not.toContain('omit-this-field');
  expect(formatStatus(report)).toContain('2026-01-01T00:00:00.000Z');expect(formatStatus(report)).toContain('Auditor unset');
 });

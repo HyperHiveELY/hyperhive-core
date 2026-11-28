@@ -1,8 +1,9 @@
 import {z} from 'zod';
 import {verifyMessage,type Hex} from 'viem';
+import {MinimumBuy} from './minimum-buy.js';
 import {Card,Signature,canonicalize,type Crew,hash} from './domain.js';
 
-export const OwnerTrade=z.strictObject({card:Card.extend({why:Card.shape.why.default('Placed by you')}),signature:Signature,nonce:z.string().uuid(),issuedAt:z.number().int().positive()});
+export const OwnerTrade=z.strictObject({card:Card.extend({minimumBuy:MinimumBuy.optional(),why:Card.shape.why.default('Placed by you')}),signature:Signature,nonce:z.string().uuid(),issuedAt:z.number().int().positive()});
 export type OwnerTrade=z.infer<typeof OwnerTrade>;
 export type TradeMode='paper'|'live';
 /** Use the same canonical wallet message format as owner Start and Pause controls. */

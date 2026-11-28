@@ -21,7 +21,6 @@ const abi=parseAbi([
  'function posterQuote(address) view returns(bytes32)',
  'function approved(address) view returns(bool)',
  'function active(bytes32) view returns(bool)',
- 'function proposedAt(bytes32) view returns(uint256)',
  'function symbol() view returns(string)',
  'function decimals() view returns(uint8)',
  'function totalSupply() view returns(uint256)',
@@ -83,17 +82,18 @@ export async function collectStatus(fetcher:typeof fetch=fetch,now=()=>new Date(
    rpc.readContract({address:ROOT_CONTRACT,abi,functionName:'owner',blockNumber}),
    rpc.readContract({address:ROOT_CONTRACT,abi,functionName:'crewCount',blockNumber}),
   ]);
-  const delay=await rpc.readContract({address:owner,abi,functionName:'getMinDelay',blockNumber});
+  const [delay,registryOwner]=await Promise.all([
+   rpc.readContract({address:owner,abi,functionName:'getMinDelay',blockNumber}),
+   rpc.readContract({address:registry,abi,functionName:'owner',blockNumber}),
+  ]);
   const latest=chain.lastHour?await chain.slipAt(chain.lastHour):null;
   const first=chain.firstHour!==null?await chain.slipAt(chain.firstHour):null;
   const poster=latest?.[4]??null;
   const bound=poster?await rpc.readContract({address:registry,abi,functionName:'posterMeasurement',args:[poster],blockNumber}):null;
   const measurements=[...new Set([bound,publicConfig?.measurement].filter((v):v is Hex=>Boolean(v)))];
   const states=await Promise.all(measurements.map(async value=>{
-   const [active,proposedAt]=await Promise.all([
-    rpc.readContract({address:registry,abi,functionName:'active',args:[value],blockNumber}),
-    rpc.readContract({address:registry,abi,functionName:'proposedAt',args:[value],blockNumber}),
-   ]);return {measurement:value,active,activationAt:String(proposedAt)};
+   const active=await rpc.readContract({address:registry,abi,functionName:'active',args:[value],blockNumber});
+   return {measurement:value,active};
   }));
   const posterState=poster?{
    address:poster,measurement:bound,
@@ -106,7 +106,7 @@ export async function collectStatus(fetcher:typeof fetch=fetch,now=()=>new Date(
   }
   return {
    detail:`Latest: ${chain.lastHour?hourUtc(chain.lastHour):'none'}; first: ${chain.firstHour!==null?hourUtc(chain.firstHour):'none'}; ${emptyHours}/${sampledHours} sampled hours empty; Auditor ${auditor===zeroAddress?'unset':auditor}; ${crews} registered crews; ${states.filter(s=>s.active).length}/${states.length} checked measurements active.`,
-   data:{chainId:CONTRACT_CHAIN_ID,blockNumber:String(blockNumber),rootContract:ROOT_CONTRACT,registry,owner,timelockDelaySeconds:String(delay),auditor,crews:String(crews),firstHour:chain.firstHour,firstPostedAt:first?new Date(Number(first[3])*1000).toISOString():null,lastHour:chain.lastHour||null,latestCount:latest?.[2]??null,emptyHours,sampledHours,poster:posterState,measurements:states,publishedRootMatches:publicConfig?publicConfig.roots?.toLowerCase()===ROOT_CONTRACT:null},
+   data:{chainId:CONTRACT_CHAIN_ID,blockNumber:String(blockNumber),rootContract:ROOT_CONTRACT,registry,registryOwner,owner,timelockDelaySeconds:String(delay),auditor,crews:String(crews),firstHour:chain.firstHour,firstPostedAt:first?new Date(Number(first[3])*1000).toISOString():null,lastHour:chain.lastHour||null,latestCount:latest?.[2]??null,emptyHours,sampledHours,poster:posterState,measurements:states,publishedRootMatches:publicConfig?publicConfig.roots?.toLowerCase()===ROOT_CONTRACT:null},
   };
  });
  await check('$HIVE contract',async()=>{

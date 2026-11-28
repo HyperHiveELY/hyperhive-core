@@ -1,3 +1,5 @@
+import {boundHypeBuy} from '../../packages/core/minimum-buy.js';
+import {OwnerTrade,verifyOwnerTrade} from '../../packages/core/owner-trade.js';
 import {uninterruptedEntry} from '../../packages/core/position-recovery.js';
 import {approvedPoster,rosterAbi} from '../../packages/core/crew-registry.js';
 import type {Sql} from '../../packages/core/db.js';
@@ -377,12 +379,21 @@ export class Signer {
     if(account.assetPositions.filter(a=>+a.position.szi!==0).some(a=>!positions.some(p=>p.market===a.position.coin)))throw Error('Unmanaged position blocks new entries');
     if((await this.db.query("SELECT id FROM cards WHERE crew_id=$1 AND status='SENDING' LIMIT 1",[crew.id])).rows.length)return;
     const uncertain=await this.db.query('SELECT digest FROM slips WHERE crew_id=$1 AND ack IS NULL LIMIT 1',[crew.id]);if(uncertain.rows.length)throw Error('Unacknowledged order requires reconciliation');
-    const rows=await this.db.query<{id:Hex;body:{card:Card;policyHash:Hex};verdict:{verdict:string};created_at:number;attestation:CardAttestation|null}>('SELECT * FROM cards WHERE crew_id=$1 AND status=$2 ORDER BY created_at LIMIT 1',[crew.id,'READY']);
+    const rows=await this.db.query<{id:Hex;body:{card:OwnerTrade['card'];policyHash:Hex;source?:string;mode?:string;authorization?:Omit<OwnerTrade,'card'>};verdict:{verdict:string};created_at:number;attestation:CardAttestation|null}>('SELECT * FROM cards WHERE crew_id=$1 AND status=$2 ORDER BY created_at LIMIT 1',[crew.id,'READY']);
     const row=rows.rows[0];if(!row)return;
     if(Date.now()-row.created_at>900000){await this.db.query("UPDATE cards SET status='EXPIRED' WHERE id=$1",[row.id]);return;}
     if(!this.entryTimes.has(row.id))this.entryTimes.set(row.id,Date.now()+randomInt(90001));
     if(Date.now()<this.entryTimes.get(row.id)!)return;
-    const card=Card.parse(row.body.card);if(row.body.policyHash!==hash(crew.policy))throw Error('Card policy changed');
+    const minimumBuy=row.body.card.minimumBuy;
+    const card=minimumBuy?OwnerTrade.shape.card.parse(row.body.card):Card.parse(row.body.card);
+    if(minimumBuy){
+      const request=OwnerTrade.safeParse({...row.body.authorization,card});
+      if(!request.success||row.body.source!=='owner'||row.body.mode!=='live'||card.market!=='HYPE'||card.side!=='long'||
+         request.data.issuedAt>Date.now()+30000||Date.now()-request.data.issuedAt>300000||
+         !await verifyOwnerTrade(crew,'live',request.data)){
+        await this.db.query("UPDATE cards SET status='REJECTED',reason='Minimum order authorization is invalid or expired' WHERE id=$1",[row.id]);return;
+      }
+    }if(row.body.policyHash!==hash(crew.policy))throw Error('Card policy changed');
     if(row.id!==hash({crew:crew.id,body:row.body,now:row.created_at})||row.verdict.verdict!=='PASS')throw Error('Trade card integrity failed');
     // A database row alone is not authority to trade: the hosted signer only executes cards the worker signed.
     if(config.CARD_SIGNER_ADDRESS||!this.local){
@@ -401,7 +412,9 @@ export class Signer {
     const realizedLoss=fills.reduce((s,f)=>s+Math.max(0,-Number(f.closedPnl))+Number(f.fee),0)+await fundingPaid(crew.account,weekStart());
     const others=await this.db.query<{body:{state:PositionState}}>('SELECT body FROM positions WHERE market=$1',[card.market]);
     let sizing;
-    try{sizing=sizeTrade({policy:crew.policy,card,market:riskMarket,freeMargin:Number(account.withdrawable),realizedLoss,openRisk:positions.reduce((s,p)=>s+Math.max(0,(p.side==='long'?p.entry-p.stop:p.stop-p.entry)*p.size)+.002*p.size*p.entry,0),positions:positions.length,herdNotional:others.rows.reduce((s,p)=>s+p.body.state.size*m.mark,0),takerFee:Number(fees.userCrossRate),builderFee:config.BUILDER_ADDRESS?.0003:0});}
+    try{sizing=sizeTrade({policy:crew.policy,card,market:riskMarket,freeMargin:Number(account.withdrawable),realizedLoss,openRisk:positions.reduce((s,p)=>s+Math.max(0,(p.side==='long'?p.entry-p.stop:p.stop-p.entry)*p.size)+.002*p.size*p.entry,0),positions:positions.length,herdNotional:others.rows.reduce((s,p)=>s+p.body.state.size*m.mark,0),takerFee:Number(fees.userCrossRate),builderFee:config.BUILDER_ADDRESS?.0003:0});
+      if(minimumBuy)sizing=boundHypeBuy(sizing,m,minimumBuy);
+    }
     catch(e){await this.db.query("UPDATE cards SET status='REJECTED',reason=$2 WHERE id=$1",[row.id,(e as Error).message]);return;}
     if(sizing.notional>25000){await this.db.query("UPDATE cards SET status='REJECTED',reason='Order exceeds the $25,000 per-entry execution limit' WHERE id=$1",[row.id]);return;}
     await this.db.query('INSERT INTO execution_steps VALUES($1,$2,$3,$4) ON CONFLICT(card_id,step) DO UPDATE SET started_at=excluded.started_at,finished_at=excluded.finished_at',[row.id,'sizer',sizingStartedAt,Date.now()]);
@@ -415,7 +428,7 @@ export class Signer {
     await this.acknowledge(leverageSlip,await (await this.client(crew)).updateLeverage({asset:m.asset,leverage:sizing.leverage,isCross:false}));
     const buy=card.side==='long';
     const result=await this.send(crew,'ENTRY',[
-      {a:m.asset,b:buy,p:formatPrice(m.mark*(buy?1.005:.995),m.szDecimals),s:formatSize(sizing.size,m.szDecimals),r:false,t:{limit:{tif:'Ioc'}}},
+      {a:m.asset,b:buy,p:minimumBuy?.maxPrice??formatPrice(m.mark*(buy?1.005:.995),m.szDecimals),s:formatSize(sizing.size,m.szDecimals),r:false,t:{limit:{tif:'Ioc'}}},
       this.trigger(m,sizing.size,!buy,sizing.tp,'tp'),this.trigger(m,sizing.size,!buy,sizing.stop,'sl'),
     ],'normalTpsl',row.id,{card:row.body,skeptic:row.verdict,sizer:{market:riskMarket,realizedLoss,freeMargin:Number(account.withdrawable),takerFee:Number(fees.userCrossRate),result:sizing}});
     const state=await accountState(crew.account),actual=state.assetPositions.find(a=>a.position.coin===m.market)?.position;
@@ -447,7 +460,7 @@ export class Signer {
     }catch(e){await event(this.db,crew.id,'signer_error',(e as Error).message);}}
     // RPC receipt confirmation may take minutes. It must never block the exit loop.
     if(!this.anchoring)this.anchoring=this.anchor().catch(async e=>{await event(this.db,null,'anchor_error',(e as Error).message).catch(()=>{});}).finally(()=>{this.anchoring=undefined;});
-    await heartbeat(this.db,'signer',{mode:this.local?'local':'phala',hardwareAttested:!this.local,measurement:this.measurement,crews:crews.length,liveEnabled:config.LIVE_TRADING_ENABLED==='true'});
+    await heartbeat(this.db,'signer',{minimumHypeBuy:1,mode:this.local?'local':'phala',hardwareAttested:!this.local,measurement:this.measurement,crews:crews.length,liveEnabled:config.LIVE_TRADING_ENABLED==='true'});
   }
   /** Post up to four pending hourly roots in order and persist their confirmed transaction hashes. */
   async anchor(){

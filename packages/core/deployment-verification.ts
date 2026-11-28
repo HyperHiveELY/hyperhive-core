@@ -35,7 +35,8 @@ export async function verifyDeployment(saved:any){
  const deployed=new Map(confirmed.map(c=>[c.name,c.address]));
  const read=async(name:typeof confirmed[number]['name'],fn:string,args:unknown[]=[])=>rpc.readContract({address:deployed.get(name)!,abi:artifacts.get(name).abi,functionName:fn,args}) as Promise<any>;
  const equal=(value:unknown,expected:unknown,label:string)=>{if(String(value).toLowerCase()!==String(expected).toLowerCase())throw Error(label+' differs from the reviewed plan');};
- for(const name of ['MeasurementRegistry','SlipRoot'] as const)equal(await read(name,'owner'),a.Governance,name+' owner');
+ equal(await read('SlipRoot','owner'),a.Governance,'SlipRoot owner');
+ equal(await read('MeasurementRegistry','owner'),i.governanceProposer,'MeasurementRegistry owner');
  equal(await read('Governance','getMinDelay'),172800n,'Governance delay');
  for(const [role,account] of [['PROPOSER_ROLE',i.governanceProposer],['CANCELLER_ROLE',i.governanceProposer],['EXECUTOR_ROLE','0x'+'0'.repeat(40)],['DEFAULT_ADMIN_ROLE',a.Governance]]){
   const roleId=role==='DEFAULT_ADMIN_ROLE'?('0x'+'0'.repeat(64)):keccak256(stringToHex(role));
