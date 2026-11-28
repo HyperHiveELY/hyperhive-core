@@ -2,7 +2,7 @@
 
 ## External security review
 
-No third-party security audit has been done yet. HyperHive Auditors check trade records. They are **not a security audit** of the application, contracts or key handling. The Auditor role is not yet wired; see current status.
+No third-party security audit has been done yet. HyperHive Auditors check trade records. They are **not a security audit** of the application, contracts or key handling. The Auditor role is not yet wired; see [current status](STATUS.md).
 
 Book an external security auditor for the following scope, in this priority order, before opening crews beyond studio validation:
 

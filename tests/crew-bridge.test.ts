@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {encodeFunctionData,erc20Abi} from 'viem';
 import {ELYSIUM_USDC} from '../packages/core/chain.js';
-import {crewBridgeLink,validateCrewQuote} from '../apps/web/src/crew-bridge.js';
+import {validateCrewQuote} from '../apps/web/src/crew-bridge.js';
 import {starterBridgeAmount} from '../apps/web/src/dashboard/funding-plan.js';
 
 const payer='0x1111111111111111111111111111111111111111',crew='0x2222222222222222222222222222222222222222',deposit='0x3333333333333333333333333333333333333333';
@@ -29,8 +29,5 @@ describe('Elysium crew funding',()=>{
   expect(starterBridgeAmount(s,c)).toBe('12.81');
   expect(starterBridgeAmount({...s,crewActivation:false},c)).toBe('12.81');
   expect(starterBridgeAmount({...s,equity:3,crewActivation:false},c)).toBe('9.81');
-  const url=new URL(crewBridgeLink(crew,'13.81'));
-  expect(url.pathname).toBe('/bridge/hyperliquid');
-  expect(Object.fromEntries(url.searchParams)).toEqual({tradeType:'EXACT_OUTPUT',toAddress:crew,amount:'13.81',toCurrency:perps,fromChainId:'99901',fromCurrency:ELYSIUM_USDC});
  });
 });

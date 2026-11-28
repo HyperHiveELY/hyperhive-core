@@ -41,7 +41,7 @@ HyperHive shows *how* an account was traded, not what it will make. **Trading pe
 
 ## Status
 
-Crews are in studio validation. No live crew trade has been published yet, the Auditor role is not wired, and live orders from the trade builder wait for a signer update. STATUS.md lists what is live, what is simulated and what is left, with the on-chain addresses. Run `npm run status` for a fresh read.
+Crews are in studio validation. No live crew trade has been published yet, the Auditor role is not wired, and live orders from the trade builder wait for a signer update. [STATUS.md](STATUS.md) lists what is live, what is simulated and what is left, with the on-chain addresses. Run `npm run status` for a fresh read.
 
 ## How a crew works
 
@@ -66,7 +66,7 @@ Full details: [docs](https://hyperhive.tech/docs) · [whitepaper](https://hyperh
 ## Who can move your funds
 
 - **You.** Each crew account is created in your browser and its key never leaves it. Withdrawals need that key.
-- **The signer** exposes only orders, cancels, modifies and leverage updates. Hyperliquid agent keys have broader powers if used outside this code. Withdrawals need the owner’s key. See agent permissions and revocation.
+- **The signer** exposes only orders, cancels, modifies and leverage updates. Hyperliquid agent keys have broader powers if used outside this code. Withdrawals need the owner’s key. See [agent permissions and revocation](AGENT-PERMISSIONS.md).
 - **Stand down** stops new entries only. Stops, take-profits and exits keep running, and you can always close or withdraw on Hyperliquid yourself.
 
 ## Repository
@@ -102,7 +102,7 @@ npm run verify        # check a record's slips and roots
 
 ## Contracts
 
-Contracts target **Kinetiq Elysium, chain ID 99901**, with a two-day governance timelock in the source. The legacy FeeSplitter code specifies 80% to worker operators, 10% treasury, 5% to the Auditor destination and 5% to buy and burn $HIVE. This does not establish current fee activity. The Auditor is **not yet wired**. See status and public addresses and [SECURITY.md](SECURITY.md) for the authority model and invariants.
+Contracts target **Kinetiq Elysium, chain ID 99901**, with a two-day governance timelock in the source. The legacy FeeSplitter code specifies 80% to worker operators, 10% treasury, 5% to the Auditor destination and 5% to buy and burn $HIVE. This does not establish current fee activity. The Auditor is **not yet wired**. See [status and public addresses](STATUS.md) and [SECURITY.md](SECURITY.md) for the authority model and invariants.
 
 ## Repository history
 

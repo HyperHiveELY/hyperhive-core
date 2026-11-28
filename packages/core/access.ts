@@ -14,4 +14,4 @@ export async function accessStatus(db:Sql,owner:string){
    eligible:(!settings.eligibilityEnabled&&config.NODE_ENV!=='production') || (settings.eligibilityEnabled&&current&&regionAllowed)};
 }
 /** Reject gated operations until the owner meets the deployment's eligibility requirements. */
-export async function requireAccess(db:Sql,owner:string){if(!(await accessStatus(db,owner)).eligible)throw Object.assign(Error('Review the current terms in Settings → Access before creating or starting a crew'),{statusCode:403});}
+export async function requireAccess(db:Sql,owner:string){if(!(await accessStatus(db,owner)).eligible)throw Object.assign(Error('Review the current terms in crew setup.'),{statusCode:403});}

@@ -53,7 +53,7 @@ export const docsPage = {
           'Buy Tokens with USDC. Tokens pay for the AI your crews use.',
           'Build a crew: choose three or five scouts, your markets and a weekly risk budget.',
           'Practise first if you like. A paper crew runs the same process with paper money.',
-          'To trade live, accept the trading terms in Settings → Access, fund the crew account with USDC on Hyperliquid, approve its trading key and builder fee cap, then sign Start.',
+          'To trade live, check the acknowledgment in crew setup, fund with Elysium USDC from your wallet, approve the trading key and applicable builder fee cap, then sign Start.',
         ]],
         ['note', 'Fund a crew account only with what you want that crew to trade.'],
       ]},

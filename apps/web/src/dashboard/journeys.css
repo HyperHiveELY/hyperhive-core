@@ -184,3 +184,17 @@
  .crew-builder .step-rail { flex-wrap:wrap; gap:10px }
  .crew-builder .step-rail li { flex:1 1 calc(50% - 10px); font-size:11px }
 }
+
+.crew-payment { min-width:0; }
+.crew-payment code { overflow-wrap:anywhere; }
+.payment-totals { margin:12px 0; }
+.payment-totals>div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin:5px 0; }
+.payment-totals dt,.crew-payment details,.payment-shortfall small { color:var(--muted); font-size:13px; }
+.payment-totals dd { margin:0; font-variant-numeric:tabular-nums; }
+.payment-shortfall { padding:12px; border:1px solid var(--border); border-radius:8px; }
+.payment-shortfall p { margin:4px 0; }
+.payment-shortfall small,.crew-payment details { display:block; margin-top:8px; }
+.funding-wallets { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.inline-consent { margin:12px 0; min-width:0; }
+.inline-consent label.checkbox { display:flex; align-items:flex-start; gap:9px; line-height:1.45; }
+.inline-consent input[type=checkbox] { flex:0 0 auto; }

@@ -1,6 +1,7 @@
 import {createPublicClient,encodeFunctionData,erc20Abi,http,isAddress,parseUnits,zeroAddress,type Address,type Hex} from 'viem';
 import {CONTRACT_CHAIN_ID,contractChain,ELYSIUM_USDC} from '../../../packages/core/chain.js';
-import {chainWallet} from './wallet.js';
+import type {WalletProvider} from './wallet-providers.js';
+import {chainWallet,externalChainWallet} from './wallet.js';
 
 // Relay uses an eight-decimal, 16-byte asset ID for HyperCore perpetuals USDC.
 const perpsUsdc='0x00000000000000000000000000000000';
@@ -9,11 +10,6 @@ const rpc=createPublicClient({chain:contractChain,transport:http()});
 const matches=(value:unknown,address:string)=>typeof value==='string'&&value.toLowerCase()===address.toLowerCase();
 const validAddress=(value:unknown):value is Address=>typeof value==='string'&&isAddress(value)&&!matches(value,zeroAddress);
 export const fundingKey=(crew:Address)=>'hyperhive.elysium-crew.v1.'+crew.toLowerCase();
-export function crewBridgeLink(crew:Address,amount:string){
- if(!validAddress(crew)||!/^\d+(\.\d{1,6})?$/.test(amount)||parseUnits(amount,6)<=0n)throw Error('Invalid crew or funding amount.');
- const params=new URLSearchParams({fromChainId:String(CONTRACT_CHAIN_ID),fromCurrency:ELYSIUM_USDC,toCurrency:perpsUsdc,toAddress:crew,amount,tradeType:'EXACT_OUTPUT'});
- return 'https://relay.link/bridge/hyperliquid?'+params;
-}
 export function validateCrewQuote(body:any,payer:Address,crew:Address,amount:string){
  const {details,steps,requestId}=body,step=steps?.[0],tx=step?.items?.[0]?.data;
  const source=details?.currencyIn,dest=details?.currencyOut,output=parseUnits(amount,8);
@@ -40,7 +36,7 @@ export async function quoteCrewFunding(payer:Address,crew:Address,amount:string)
   user:payer,refundTo:payer,recipient:crew,originChainId:CONTRACT_CHAIN_ID,originCurrency:ELYSIUM_USDC,destinationChainId:1337,
   destinationCurrency:perpsUsdc,tradeType:'EXACT_OUTPUT',amount:String(parseUnits(amount,8)),useDepositAddress:true,strict:true,
  })});
- if(!res.ok)throw Error('A bridge quote is unavailable. Try again or use Relay.');
+ if(!res.ok)throw Error('Cannot load the funding quote. Try again.');
  const quote=validateCrewQuote(await res.json(),payer,crew,amount);
  const [price,balance,hype]=await Promise.all([rpc.getGasPrice(),rpc.readContract({address:ELYSIUM_USDC,abi:erc20Abi,functionName:'balanceOf',args:[payer]}),rpc.getBalance({address:payer})]);
  const gasPrice=price*2n,gasLimit=100000n;
@@ -49,11 +45,11 @@ export async function quoteCrewFunding(payer:Address,crew:Address,amount:string)
 export type CrewQuote=Awaited<ReturnType<typeof quoteCrewFunding>>;
 export type PendingCrewBridge={requestId:Hex;hash?:Hex;payer:Address};
 export function pendingCrewBridge(crew:Address):PendingCrewBridge|null{return JSON.parse(localStorage.getItem(fundingKey(crew))||'null');}
-export async function payCrewQuote(q:CrewQuote,checkAmount:()=>Promise<string>){
+export async function payCrewQuote(q:CrewQuote,checkAmount:()=>Promise<string>,provider?:WalletProvider){
  const key=fundingKey(q.crew);
  return navigator.locks.request(key,async()=>{
   if(pendingCrewBridge(q.crew))throw Error('A crew deposit is already pending.');
-  const wallet=await chainWallet();
+  const wallet=provider?await externalChainWallet(provider,q.payer,contractChain):await chainWallet();
   if(!matches(wallet.account.address,q.payer))throw Error('Reconnect the wallet that reviewed this quote.');
   const [amount,id,balance,nonce]=await Promise.all([checkAmount(),rpc.getChainId(),rpc.readContract({address:ELYSIUM_USDC,abi:erc20Abi,functionName:'balanceOf',args:[q.payer]}),rpc.getTransactionCount({address:q.payer,blockTag:'pending'})]);
   if(balance<q.debit)throw Error('Insufficient Elysium USDC for this quote.');

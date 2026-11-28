@@ -16,7 +16,7 @@ it('accepts announced wallets and ignores unsafe remote icon URLs',()=>{
 });
 it('uses the selected provider for accounts and chain switching, not the default extension',async()=>{
  vi.resetModules();const target=browser();target.ethereum={request:vi.fn()};const selected={request:vi.fn(async({method}:any)=>method==='eth_requestAccounts'||method==='eth_accounts'?[address]:method==='eth_chainId'?'0x1863d':null)};const wallet=await import('../apps/web/src/wallet.js');
- await wallet.connectExternal(selected,'Phantom');expect(wallet.activeExternalWallet()).toEqual({address,name:'Phantom'});expect((await wallet.connect()).address).toBe(address);const client=await wallet.chainWallet(99901);expect(client.account.address).toBe(address);expect(selected.request).toHaveBeenCalledWith({method:'wallet_switchEthereumChain',params:[{chainId:'0x1863d'}]});expect(target.ethereum.request).not.toHaveBeenCalled();wallet.lockOwnerWallet();
+ await wallet.connectExternal(selected,'Phantom');expect(wallet.activeExternalWallet()).toEqual({address,name:'Phantom'});expect((await wallet.connect()).address).toBe(address);const client=await wallet.chainWallet(99901);expect(client.account.address).toBe(address);expect(selected.request.mock.calls.filter(([call])=>call.method==='eth_requestAccounts')).toHaveLength(1);expect(selected.request.mock.calls.some(([call])=>call.method==='wallet_switchEthereumChain')).toBe(false);expect(target.ethereum.request).not.toHaveBeenCalled();wallet.lockOwnerWallet();
 });
 it('preserves the current wallet when another connection is rejected or invalid',async()=>{
  vi.resetModules();browser();const wallet=await import('../apps/web/src/wallet.js');await wallet.connectExternal({request:async()=>[address]},'Rabby');
@@ -24,7 +24,7 @@ it('preserves the current wallet when another connection is rejected or invalid'
 });
 it('moves account and disconnect listeners to the selected wallet and cleans up',async()=>{
  vi.resetModules();browser();const wallet=await import('../apps/web/src/wallet.js');const a={request:async()=>[address],on:vi.fn(),removeListener:vi.fn()},b={request:async()=>[address],on:vi.fn(),removeListener:vi.fn()},change=vi.fn();const stop=wallet.subscribeWalletChanges(change);
- await wallet.connectExternal(a,'A');expect(a.on).toHaveBeenCalledWith('accountsChanged',change);await wallet.connectExternal(b,'B');expect(a.removeListener).toHaveBeenCalledWith('accountsChanged',change);expect(b.on).toHaveBeenCalledWith('disconnect',change);stop();expect(b.removeListener).toHaveBeenCalledWith('disconnect',change);wallet.lockOwnerWallet();expect(wallet.activeExternalWallet()).toBeNull();
+ await wallet.connectExternal(a,'A');const accountListener=a.on.mock.calls.find(([event])=>event==='accountsChanged')![1];accountListener([address]);expect(change).not.toHaveBeenCalled();accountListener([]);expect(change).toHaveBeenCalledTimes(1);await wallet.connectExternal(b,'B');expect(a.removeListener).toHaveBeenCalledWith('accountsChanged',accountListener);expect(b.on).toHaveBeenCalledWith('disconnect',change);stop();expect(b.removeListener).toHaveBeenCalledWith('disconnect',change);wallet.lockOwnerWallet();expect(wallet.activeExternalWallet()).toBeNull();
 });
 it('refuses a provider that stays on HyperEVM after an Elysium switch request',async()=>{
  vi.resetModules();browser();const wallet=await import('../apps/web/src/wallet.js');

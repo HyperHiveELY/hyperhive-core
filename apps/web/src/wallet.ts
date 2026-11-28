@@ -16,7 +16,14 @@ let walletMode:'local'|'external'='local';
 let externalProvider:WalletProvider|null=null,externalAddress:Hex|null=null,externalName='Browser wallet';
 export function activeExternalWallet(){return walletMode==='external'&&externalProvider&&externalAddress?{address:externalAddress,name:externalName}:null;}
 function setExternalProvider(provider:WalletProvider|null){externalProvider=provider;if(typeof window.dispatchEvent==='function')window.dispatchEvent(new Event('hyperhive:wallet-provider'));}
-export function subscribeWalletChanges(change:()=>void){let provider:WalletProvider|null=null;const bind=()=>{provider?.removeListener?.('accountsChanged',change);provider?.removeListener?.('disconnect',change);provider=externalProvider;provider?.on?.('accountsChanged',change);provider?.on?.('disconnect',change);};bind();window.addEventListener?.('hyperhive:wallet-provider',bind);return()=>{window.removeEventListener?.('hyperhive:wallet-provider',bind);provider?.removeListener?.('accountsChanged',change);provider?.removeListener?.('disconnect',change);};}
+export function subscribeWalletChanges(change:()=>void){
+ let provider:WalletProvider|null=null;
+ const accountsChanged=(accounts?:string[])=>{if(accounts?.[0]?.toLowerCase()!==externalAddress)change();};
+ const unbind=()=>{provider?.removeListener?.('accountsChanged',accountsChanged);provider?.removeListener?.('disconnect',change);};
+ const bind=()=>{unbind();provider=externalProvider;provider?.on?.('accountsChanged',accountsChanged);provider?.on?.('disconnect',change);};
+ bind();window.addEventListener?.('hyperhive:wallet-provider',bind);
+ return ()=>{window.removeEventListener?.('hyperhive:wallet-provider',bind);unbind();};
+}
 export async function connectExternal(provider:WalletProvider|undefined=window.ethereum,name='Browser wallet'){if(!provider)throw Error('Choose an installed EVM wallet');const accounts=await provider.request({method:'eth_requestAccounts'});const address=accounts?.[0];if(typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address))throw Error('Wallet did not provide an EVM account');ownerAccount=null;walletMode='external';externalAddress=address.toLowerCase() as Hex;externalName=name;setExternalProvider(provider);return {address:externalAddress,client:createWalletClient({account:externalAddress,transport:custom(provider)})};}
 export function activeWalletMode(){return walletMode;}
 const OWNER_STORAGE='hyperhive.owner.encrypted.v1';
@@ -55,6 +62,11 @@ export function lockOwnerWallet(){ownerAccount=null;externalAddress=null;walletM
 export function exportOwnerBackup(){const raw=localStorage.getItem(OWNER_STORAGE);if(!raw)throw Error('No saved wallet');const b=JSON.parse(raw);download(`hyperhive-owner-${b.address.slice(2,10)}.json`,b);}
 export async function connect(){
  if(walletMode==='local'&&ownerAccount)return {address:ownerAccount.address.toLowerCase() as Hex,client:createWalletClient({account:ownerAccount,chain:contractChain,transport:http()})};
+ if(walletMode==='external'&&externalProvider&&externalAddress){
+  const accounts=await externalProvider.request({method:'eth_accounts'});
+  if(accounts?.[0]?.toLowerCase()!==externalAddress)throw Error('Wallet account changed. Reconnect before signing.');
+  return {address:externalAddress,client:createWalletClient({account:externalAddress,transport:custom(externalProvider)})};
+ }
  if(walletMode==='local'&&localStorage.getItem(OWNER_STORAGE))throw Error('Unlock your built-in wallet using the wallet button first');
  const provider=externalProvider??window.ethereum;if(!provider)throw Error('Choose a wallet using the wallet button');const client=createWalletClient({transport:custom(provider)});const [address]=await client.requestAddresses();if(!address)throw Error('No wallet account selected');return {address:address.toLowerCase() as Hex,client:createWalletClient({account:address,transport:custom(provider)})};
 }
@@ -120,10 +132,15 @@ export async function chainWallet(chainId:typeof CONTRACT_CHAIN_ID|8453|42161=CO
  const chain=chainId===CONTRACT_CHAIN_ID?contractChain:chainId===42161?arbitrum:base;
  if(walletMode==='local'&&ownerAccount)return createWalletClient({account:ownerAccount,chain,transport:http()});
  const {address}=await connect();const provider=externalProvider??window.ethereum;if(!provider)throw Error('Reconnect your wallet');
- try{await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x'+chainId.toString(16)}]});}
+ return externalChainWallet(provider,address,chain);
+}
+export async function externalChainWallet(provider:WalletProvider,address:Hex,chain:typeof contractChain|typeof arbitrum|typeof base){
+ const chainId=chain.id;
+ const current=await provider.request({method:'eth_chainId'});
+ try{if(Number(current)!==chainId)await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x'+chainId.toString(16)}]});}
  catch(e){if((e as any).code!==4902)throw e;await provider.request({method:'wallet_addEthereumChain',params:[{chainId:'0x'+chainId.toString(16),chainName:chain.name,nativeCurrency:chain.nativeCurrency,rpcUrls:[chain.rpcUrls.default.http[0]],blockExplorerUrls:[chain.blockExplorers!.default.url]}]});}
  if(Number(await provider.request({method:'eth_chainId'}))!==chainId)throw Error('Wallet is on the wrong network');
- const accounts=await provider.request({method:'eth_accounts'});if(accounts[0]?.toLowerCase()!==address)throw Error('Wallet account changed. Reconnect before signing.');
+ const accounts=await provider.request({method:'eth_accounts'});if(accounts[0]?.toLowerCase()!==address.toLowerCase())throw Error('Wallet account changed. Reconnect before signing.');
  return createWalletClient({account:address,chain,transport:custom(provider)});
 }
 export async function evmWallet(){return chainWallet(CONTRACT_CHAIN_ID);}
