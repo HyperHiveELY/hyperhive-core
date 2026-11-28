@@ -5,7 +5,7 @@ import {parseAst} from 'vite';
 import {ExchangeClient} from '@nktkas/hyperliquid';
 import {agentClient} from '../packages/core/agent-scope.js';
 
-const allow=new Set(['order','cancel','modify','updateLeverage']);
+const allow=new Set(['order','cancel','modify','updateLeverage','scheduleCancel']);
 const methods=new Set(Object.getOwnPropertyNames(ExchangeClient.prototype).filter(name=>name!=='constructor'));
 const root=resolve('.');
 
@@ -77,10 +77,12 @@ it.each([
 
 it('returns a frozen facade with bound methods and no wallet or transport',async()=>{
   const calls=vi.spyOn(ExchangeClient.prototype,'cancel').mockImplementation(async function(this:ExchangeClient){expect(this).toBeInstanceOf(ExchangeClient);return {status:'ok',response:{type:'cancel',data:{statuses:[]}}};});
+  const scheduled=vi.spyOn(ExchangeClient.prototype,'scheduleCancel').mockImplementation(async function(this:ExchangeClient){expect(this).toBeInstanceOf(ExchangeClient);return {status:'ok',response:{type:'default'}};});
   try{
     const scope=agentClient({transport:{} as any,wallet:{} as any});
     expect(Object.keys(scope).sort()).toEqual([...allow].sort());expect(Object.isFrozen(scope)).toBe(true);
     expect('wallet' in scope).toBe(false);expect('transport' in scope).toBe(false);expect('withdraw3' in scope).toBe(false);
     const cancel=scope.cancel;await cancel({cancels:[]});expect(calls).toHaveBeenCalledOnce();
-  }finally{calls.mockRestore();}
+    const schedule=scope.scheduleCancel;await schedule({time:Date.now()+60000});await schedule();expect(scheduled).toHaveBeenCalledTimes(2);
+  }finally{calls.mockRestore();scheduled.mockRestore();}
 });

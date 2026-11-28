@@ -30,6 +30,16 @@ import {LocalKeys} from './local-keys.js';
 import {LOCAL_ROOT,LOCAL_MEASUREMENT,localIdentityMessage,type LocalBinding} from '../../packages/core/local-identity.js';
 
 type Order={a:number;b:boolean;p:string;s:string;r:boolean;t:{limit:{tif:'Ioc'|'Alo'|'Gtc'}}|{trigger:{isMarket:boolean;triggerPx:string;tpsl:'tp'|'sl'}};c?:Hex};
+const DEADMAN_AHEAD_MS=60000,DEADMAN_REFRESH_MS=20000,DEADMAN_DAILY_TRIGGERS=10,UTC_DAY_MS=86400000;
+type DeadmanState={day:number;triggers:number;pending:Set<number>;lastArm:number};
+function advanceDeadman(state:DeadmanState,now:number){
+  const day=Math.floor(now/UTC_DAY_MS);
+  if(state.day!==day){state.day=day;state.triggers=0;}
+  for(const deadline of state.pending)if(deadline<=now){
+    if(Math.floor(deadline/UTC_DAY_MS)===day)state.triggers++;
+    state.pending.delete(deadline);
+  }
+}
 export class Signer {
   private dstack!:DstackClient;
   private keys=new Map<string,PrivateKeyAccount>();
@@ -41,6 +51,7 @@ export class Signer {
   private rootContract:Hex=LOCAL_ROOT;
   private composeHash='';
   private entryTimes=new Map<string,number>();
+  private deadmen=new Map<string,DeadmanState>();
   private anchoring?:Promise<void>;
   /** Bind an execution engine to its journal database. Call init before starting a service loop. */
   constructor(readonly db:Database){}
@@ -165,7 +176,7 @@ export class Signer {
         const results=[];
         for(const cancel of order.cancels){
           const state=await info.orderStatus({user:crew.account,oid:cancel.o});
-          if(state.status!=='order'||state.order.order.oid!==cancel.o||! /^(filled|canceled|rejected|.*Canceled|.*Rejected)$/.test(state.order.status))break;
+          if(state.status!=='order'||state.order.order.oid!==cancel.o||! /^(filled|canceled|rejected|scheduledCancel|.*Canceled|.*Rejected)$/.test(state.order.status))break;
           results.push({oid:cancel.o,status:state.order.status});
         }
         if(results.length===order.cancels.length)await this.acknowledge(slip,{recovered:true,results});
@@ -211,7 +222,7 @@ export class Signer {
           const venueOrder=await info.orderStatus({user:crew.account,oid:entry.cloid});
           if(venueOrder.status==='order'){
             if(venueOrder.order.status==='filled')status='FILLED';
-            else if(/^(canceled|rejected|.*Canceled|.*Rejected)$/.test(venueOrder.order.status)){
+            else if(/^(canceled|rejected|scheduledCancel|.*Canceled|.*Rejected)$/.test(venueOrder.order.status)){
               const order=venueOrder.order.order;
               // Order size is the remaining quantity. An IOC can fill partially before cancellation.
               const original=Number(order.origSz),remaining=Number(order.sz);
@@ -238,6 +249,64 @@ export class Signer {
   private async cancelBrackets(crew:Crew,m:Snapshot){
     const orders=await info.frontendOpenOrders({user:crew.account});const cancels=orders.filter(o=>o.coin===m.market&&o.reduceOnly).map(o=>({a:m.asset,o:o.oid}));
     if(cancels.length){const slip=await this.journal(crew,'CANCEL',{cancels});await this.acknowledge(slip,await (await this.client(crew)).cancel({cancels}));}
+  }
+  /** Maintain the account-wide timer only for entry orders attributable to signed intents. */
+  private async deadman(crew:Crew){
+    const account=crew.account.toLowerCase();let state=this.deadmen.get(account);
+    if(!state){
+      state={day:0,triggers:0,pending:new Set(),lastArm:0};
+      // Rebuild today's budget after a restart, including a deadline armed just before UTC midnight.
+      const since=Math.floor(Date.now()/UTC_DAY_MS)*UTC_DAY_MS-DEADMAN_AHEAD_MS;
+      const rows=(await this.db.query<SignedSlip&{ack:{response:{status:string;completedAt:number};signature:Hex}|null}>("SELECT * FROM slips WHERE lower(body->>'account')=$1 AND body->>'kind'='SCHEDULE_CANCEL' AND created_at >= $2 ORDER BY created_at,seq",[account,since])).rows;
+      for(const slip of rows){
+        if(slip.signer.toLowerCase()!==this.slipKey.address.toLowerCase()||!await verifySlip(slip))throw Error('Signed journal integrity failed; refusing to sign');
+        advanceDeadman(state,slip.body.createdAt);
+        const time=slip.body.order.time;
+        if(typeof time==='number'){state.pending.add(time);state.lastArm=slip.body.createdAt;}
+        if(slip.ack){
+          const {response,signature}=slip.ack;
+          if(!await verifyMessage({address:slip.signer,message:ackMessage(slip.digest,response),signature}))throw Error('Signed journal integrity failed; refusing to sign');
+          if(response.status==='ok'&&Number.isFinite(response.completedAt)){
+            advanceDeadman(state,response.completedAt);state.pending.clear();
+            if(typeof time==='number'&&time>response.completedAt)state.pending.add(time);
+          }
+        }
+      }
+      this.deadmen.set(account,state);
+    }
+    const open=await info.frontendOpenOrders({user:crew.account}),orders=open.filter(o=>!o.reduceOnly);
+    // The venue timer cancels every order, stops and take-profits included. Never arm it while the
+    // account holds a position or any reduce-only trigger: a signer outage must not leave exposure unprotected.
+    const exposed=open.some(o=>o.reduceOnly)||(await info.clearinghouseState({user:crew.account})).assetPositions.some(p=>Number(p.position.szi)!==0);
+    const intents=orders.length?(await this.db.query<SignedSlip>("SELECT * FROM slips WHERE crew_id=$1 AND body->>'kind'='ENTRY'",[crew.id])).rows:[];
+    const entries=[];
+    for(const order of orders){
+      const intent=intents.find(s=>s.cloid===order.cloid&&s.body.order.r===false);
+      if(!intent)continue;
+      if(intent.signer.toLowerCase()!==this.slipKey.address.toLowerCase()||!await verifySlip(intent))throw Error('Signed journal integrity failed; refusing to sign');
+      entries.push({a:Number(intent.body.order.a),o:order.oid});
+    }
+    const now=Date.now();advanceDeadman(state,now);
+    // Hyperliquid counts fired deadlines, not refresh requests. Reserve uncertain deadlines too:
+    // a lost response must not reset the budget or imply that a clear/refresh was accepted.
+    const exhausted=state.triggers+state.pending.size>=DEADMAN_DAILY_TRIGGERS;
+    if(entries.length&&exhausted){
+      const slip=await this.journal(crew,'CANCEL',{cancels:entries});
+      const response=await (await this.client(crew)).cancel({cancels:entries});await this.acknowledge(slip,response);
+      if(response.response.data.statuses.length!==entries.length||response.response.data.statuses.some(s=>s!=='success'))return false;
+    }
+    const arm=entries.length>0&&!exhausted&&!exposed;
+    if(arm&&state.pending.size&&now-state.lastArm<DEADMAN_REFRESH_MS)return true;
+    if(!arm&&!state.pending.size)return !exhausted;
+    const params=arm?{time:now+DEADMAN_AHEAD_MS}:{};
+    const slip=await this.journal(crew,'SCHEDULE_CANCEL',params);
+    if(typeof params.time==='number'){state.pending.add(params.time);state.lastArm=now;}
+    const response=await (await this.client(crew)).scheduleCancel(params),completedAt=Date.now();
+    // Include completion time in the signed ack so a delayed response cannot hide a fired old deadline.
+    await this.acknowledge(slip,{...response,completedAt});
+    advanceDeadman(state,completedAt);state.pending.clear();
+    if(typeof params.time==='number'&&params.time>completedAt)state.pending.add(params.time);
+    return !exhausted;
   }
   /** Submit a reduce-only exit for current venue exposure and retain protection after a partial fill. */
   async closePosition(crew:Crew,p:PositionState,reason:string){
@@ -456,7 +525,12 @@ export class Signer {
       try{await this.identity(crew);await this.recover(crew);}catch(e){recovered=false;await event(this.db,crew.id,'recovery_error',(e as Error).message);}
       let controlled=true;
       try{await this.controls(crew);}catch(e){controlled=false;await event(this.db,crew.id,'control_error',(e as Error).message);}
-      await this.exits(crew);if(recovered&&controlled)await this.enter(crew);
+      // scheduleCancel cancels ALL orders, including reduce-only SL/TP triggers. Reconcile the
+      // timer first; after it fires, exits() calls protect() to restore brackets on this next pass.
+      // Timer failures and the daily budget must never suppress that restoration.
+      let timed=true;
+      try{timed=await this.deadman(crew);}catch(e){timed=false;await event(this.db,crew.id,'signer_error',(e as Error).message);}
+      await this.exits(crew);if(recovered&&controlled&&timed)await this.enter(crew);
     }catch(e){await event(this.db,crew.id,'signer_error',(e as Error).message);}}
     // RPC receipt confirmation may take minutes. It must never block the exit loop.
     if(!this.anchoring)this.anchoring=this.anchor().catch(async e=>{await event(this.db,null,'anchor_error',(e as Error).message).catch(()=>{});}).finally(()=>{this.anchoring=undefined;});
