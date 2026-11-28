@@ -7,7 +7,7 @@ import {type Api} from './ResearchPages.js';
 import {ArrowUpRight as UiExternal,Check as UiCheck,Circle as UiPending,Square as UiStatus} from '../ui/ProductIcons.js';
 import {nextCrewStep,type ReadinessCheck} from './crew-journey.js';
 import React,{useState} from 'react';
-import {ArrowRight,Check,ChevronRight,Coins,Layers,ShieldCheck,Wallet} from '../ui/ProductIcons.js';
+import {ArrowRight,Check,ChevronRight,ShieldCheck,Wallet} from '../ui/ProductIcons.js';
 
 /** The five roles, in the order an idea moves through them. Shared by the newcomer home. */
 export const crewRoles=[
@@ -27,25 +27,19 @@ export function CrewExplainer(){
 }
 
 export function FirstCrewJourney({owner,signerOnline,onWallet,onCreate,onSetup,tour=false}:{owner:string;signerOnline:boolean;onWallet:()=>void;onCreate:()=>void;onSetup:()=>void;tour?:boolean}){
- const steps=[{title:'Connect your wallet',note:'You keep the keys',done:!!owner},{title:'Build your crew',note:'Markets, budget & backup',done:false},{title:'Fund & start',note:'Add USDC, approve, sign Start',done:false}];
- const focus=owner?{
-  title:'Build your first crew.',
-  intro:'A crew is a set of AI scouts and rules that trades from its own Hyperliquid account.',
-  help:['Pick the markets your scouts will watch.','Set a weekly risk budget: the most the crew may put at risk in one week.','Save an encrypted backup of the crew account. Only you hold its password.'],
-  action:'Build a crew',run:onCreate,icon:<Layers size={27}/>,
- }:{
-  title:'Connect your wallet.',
-  intro:'Your wallet is how you approve things. HyperHive never holds the key that can withdraw your money.',
-  help:['Use MetaMask, Rabby, Phantom or Coinbase Wallet.','No wallet yet? Create one on this device, or restore a saved backup.'],
-  action:'Connect wallet',run:onWallet,icon:<Wallet size={27}/>,
- };
+ const steps=['Connect wallet','Build your crew','Fund & start'];
  return <div className="first-crew">
-  <div className="first-crew-hero"><div><h1>{uiText("Welcome to HyperHive.")}</h1><p>{uiText("Set up a crew that trades Hyperliquid perps for you. AI suggests trades, plain code sizes them, and every order leaves a signed record you can check.")}</p></div><span className="badge">{uiText("Hyperliquid mainnet")}</span></div>
-  {tour&&<a className="tour-invite" href="/demo"><span className="tour-invite-play" aria-hidden="true"><ArrowRight size={18}/></span><span><b>{uiText("New here? Watch a crew make two trades, start to finish.")}</b><small>{uiText("A 1-minute guided demo with sample money. No wallet needed.")}</small></span><span className="tour-invite-cta">{uiText("Start the demo")}<ArrowRight size={15}/></span></a>}
-  <section className="journey-card first-crew-card" aria-label={uiText("Set up your first crew")}>
-  <aside className="journey-outline"><span className="guided-eyebrow">{uiText("Your first crew")}</span>{steps.map((s,i)=><div className={s.done?'complete':i===(owner?1:0)?'current':''} key={s.title} aria-current={i===(owner?1:0)?'step':undefined}><span className="journey-number">{s.done?<Check size={15}/>:i+1}</span><span><b>{uiText(s.title)}</b><small>{uiText(s.note)}</small></span></div>)}<div className="journey-outline-foot"><ShieldCheck size={15}/><span>{uiText("Trading starts only with your signature.")}</span></div></aside>
-  <div className="journey-focus"><span className="journey-symbol">{focus.icon}</span><span className="guided-eyebrow">{uiText("Step ")}{owner?'2':'1'}{uiText(" of 3")}</span><h2>{uiText(focus.title)}</h2><p>{uiText(focus.intro)}</p><ul className="journey-step-help">{focus.help.map(h=><li key={h}><Check size={14}/><span>{uiText(h)}</span></li>)}</ul>{owner&&<div className="journey-wallet"><Check size={15}/><span>{uiText("Wallet connected")}</span><code>{owner.slice(0,8)}…{owner.slice(-5)}</code></div>}<button className="primary" onClick={focus.run}>{uiText(focus.action)}<ArrowRight size={16}/></button><span className="journey-time">{uiText("Minimum trading balance")} · {MIN_CREW_EQUITY_USDC} USDC</span></div>
+  <section className="journey-card welcome-crew" aria-label={uiText("Set up your first crew")}>
+   <ol className="welcome-progress">{steps.map((label,i)=><li key={label} aria-current={i===(owner?1:0)?'step':undefined}>{i===0&&owner?<Check size={15}/>:<span>{i+1}</span>}{uiText(label)}</li>)}</ol>
+   <div className="welcome-layout"><div className="welcome-task">
+    <h1>{uiText(owner?'Build your first crew.':'Connect your wallet.')}</h1>
+    <p>{uiText(owner?'Choose markets and set limits for your AI scouts. You decide when real trading starts.':'Connect the wallet you want to use with HyperHive. You’ll choose your markets and limits before adding funds.')}</p>
+    {owner&&<div className="journey-wallet"><Wallet size={16}/>{uiText('Wallet connected')} <code>{owner.slice(0,8)}…{owner.slice(-5)}</code></div>}
+    <button className="primary" onClick={owner?onCreate:onWallet}>{uiText(owner?'Build a crew':'Connect wallet')}<ArrowRight size={17}/></button>
+    <small>{uiText('Trading funds come from your wallet in Elysium USDC.')}</small>
+   </div><img className="welcome-scout" src="/art/sketches/scout-setup.png" alt="" width="300" height="220"/></div>
  </section><div className="journey-support"><button onClick={onWallet}><Wallet size={16}/>{owner?uiText("Manage wallet"):uiText("Wallet options")}<ChevronRight size={14}/></button><button onClick={onSetup}><span className={signerOnline?'positive':'muted'}><UiStatus size={9} fill="currentColor" strokeWidth={0}/></span>{uiText("Trading service · ")}{signerOnline?uiText("Online"):uiText("Setup needed")}<ChevronRight size={14}/></button><a href="/docs">{uiText("Read the guide ")}<UiExternal size={13} className="hh-inline-icon"/></a></div>
+ {tour&&<a className="tour-invite" href="/demo"><span className="tour-invite-play"><ArrowRight size={18}/></span><span><b>{uiText("Start the demo")}</b><small>{uiText("A 1-minute guided demo with sample money. No wallet needed.")}</small></span></a>}
  <CrewExplainer/></div>;
 }
 

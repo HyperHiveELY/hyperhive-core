@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {MIN_CREW_EQUITY_USDC} from '../../../../packages/core/domain.js';
 import {getLanguage,uiText} from '../i18n/language.js';
-import {ArrowRight} from '../ui/ProductIcons.js';
+import {ArrowRight,Layers} from '../ui/ProductIcons.js';
 import {useResource,type Api} from './ResearchPages.js';
 import {ElysiumFunding} from './ElysiumFunding.js';
 import {minimumTransfer,starterBridgeAmount,type FundingSnapshot} from './funding-plan.js';
@@ -39,23 +39,24 @@ export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
  const plan=minimumTransfer(snapshot,crew);
  const bridgeAmount=starterBridgeAmount(snapshot,crew);
  return <section className="funding-step" aria-label={uiText('Fund your crew')}>
-  <div className="funding-main">
-   <span className="guided-eyebrow">{uiText('Elysium USDC')}</span>
+  <header className="funding-heading"><span className="funding-mark"><Layers size={22}/></span><div>
    <h2>{uiText(plan.transfer?'Fund your crew':'Trading balance ready')}</h2>
-   <p className="funding-amount">{format(plan.transfer?Number(bridgeAmount):snapshot.equity)}</p>
+   <p>{uiText('USDC on Elysium')} <span aria-hidden="true">→</span> {crew.policy.name}</p>
+  </div><img className="funding-print" src="/art/sketches/position-sizing.png" width="220" height="145" alt=""/></header>
+  <div className="funding-main">
+   {!plan.transfer&&<p className="funding-amount">{format(snapshot.equity)}</p>}
    {plan.transfer>0?<ElysiumFunding crew={crew.account} owner={crew.owner} amount={bridgeAmount} preview={preview} onWallet={onWallet} onRefresh={retry}
     checkAmount={async()=>starterBridgeAmount(await api(path),crew)}/>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>}
   </div>
-  <aside className="funding-receipt"><h3>{uiText('Starting balance')}</h3>
+  <details className="funding-receipt"><summary>{uiText('Starting balance')}</summary>
    <dl><div><dt>{uiText('Crew minimum')}</dt><dd>{format(MIN_CREW_EQUITY_USDC)}</dd></div>
     <div><dt>{uiText('Already in crew')}</dt><dd>{format(snapshot.equity)}</dd></div>
     {plan.transfer>0&&<div><dt>{uiText('Balance after activation')}</dt><dd>{format(snapshot.equity+Number(bridgeAmount))}</dd></div>}
    </dl>
-   {needsTokens&&<p className="funding-credit-note">{uiText('Paid AI credits start at 5 USDC on Elysium, plus gas.')}</p>}
-   <details><summary>{uiText('What else do I need?')}</summary><p>{uiText('Orders start at 10 USDC. At 1× leverage the bot uses up to 80% of free margin, so an order needs at least 12.50 USDC before size rounding. You can add more under Account & risk.')}</p>
+   <p>{uiText('Orders start at 10 USDC. At 1× leverage the bot uses up to 80% of free margin, so an order needs at least 12.50 USDC before size rounding. You can add more under Account & risk.')}</p>
     {!needsTokens&&<p>{uiText('Your AI scans are already covered.')}</p>}
     {needsTokens&&pricing.data?.elysiumCheckoutReady===false&&<p>{uiText('AI checkout is currently unavailable.')}</p>}
-   </details>
-  </aside>
+  </details>
+  {needsTokens&&<p className="funding-credit-note">{uiText('Paid AI credits start at 5 USDC on Elysium, plus gas.')}</p>}
  </section>;
 }
