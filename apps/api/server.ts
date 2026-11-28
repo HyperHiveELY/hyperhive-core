@@ -66,6 +66,9 @@ export async function createServer(db:Database){
   };
   const crew=async(req:FastifyRequest,id:string)=>{const who=await owner(req);const c=(await db.query<Crew>('SELECT * FROM crews WHERE id=$1 AND owner=$2',[id,who])).rows[0];if(!c)throw Object.assign(Error('Crew not found'),{statusCode:404});return c;};
   const local=(req:FastifyRequest)=>{const addr=req.socket.remoteAddress;if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(addr??'')||config.NODE_ENV==='production')throw Object.assign(Error('Secret setup is available only on this computer'),{statusCode:403});};
+  // Sign-in names the site the visitor is on, PUBLIC_ORIGIN or an EXTRA_ORIGINS domain, so wallets that
+  // check the EIP-4361 domain do not warn on a custom domain. Crew policies stay bound to PUBLIC_ORIGIN.
+  const siteOrigin=(req:FastifyRequest)=>{const origin=req.headers.origin??'';if(origin!==config.PUBLIC_ORIGIN&&!config.EXTRA_ORIGINS.includes(origin))throw Error('Request origin does not match this deployment');return origin;};
   registerPaper(app,db,crew);
   registerScan(app,db);
   registerTrades(app,db,crew);
@@ -88,21 +91,21 @@ export async function createServer(db:Database){
   app.get('/api/markets',async()=>({markets:await markets()}));
   /** Return chart observations for the requested symbol and interval. */
   app.get<{Params:{symbol:string}}>('/api/markets/:symbol/chart',async(req)=>{const symbol=z.string().regex(/^[A-Za-z0-9]{1,15}$/).parse(req.params.symbol);return {candles:await info.candleSnapshot({coin:symbol,interval:'1h',startTime:Date.now()-72*3600000,endTime:Date.now()})};});
-  /** Create an expiring, single-use wallet sign-in challenge. */
+  /** Create an expiring, single-use wallet sign-in challenge for the site the request came from. */
   app.post('/api/auth/challenge',async(req)=>{
-    const {address}=z.object({address:Address}).parse(req.body);const nonce=randomBytes(16).toString('hex'),expires=Date.now()+300000;
+    const origin=siteOrigin(req);const {address}=z.object({address:Address}).parse(req.body);const nonce=randomBytes(16).toString('hex'),expires=Date.now()+300000;
     await db.query('INSERT INTO auth_nonces VALUES($1,$2,$3)',[nonce,address,expires]);
-    const message=createSiweMessage({domain:new URL(config.PUBLIC_ORIGIN).host,address,statement:'Sign in to HyperHive. This does not authorize any trade or transfer.',uri:config.PUBLIC_ORIGIN,version:'1',chainId:CONTRACT_CHAIN_ID,nonce,issuedAt:new Date(),expirationTime:new Date(expires)});
+    const message=createSiweMessage({domain:new URL(origin).host,address,statement:'Sign in to HyperHive. This does not authorize any trade or transfer.',uri:origin,version:'1',chainId:CONTRACT_CHAIN_ID,nonce,issuedAt:new Date(),expirationTime:new Date(expires)});
     return {message};
   });
-  /** Verify and consume a wallet challenge before issuing the session cookie. */
+  /** Verify and consume a wallet challenge issued for this site before issuing the session cookie. */
   app.post('/api/auth/verify',async(req,reply)=>{
-    const {message,signature}=z.strictObject({message:z.string().max(3000),signature:Signature}).parse(req.body);const parsed=parseSiweMessage(message);
-    if(!parsed.address||!parsed.nonce||!validateSiweMessage({message:parsed,domain:new URL(config.PUBLIC_ORIGIN).host})||parsed.uri!==config.PUBLIC_ORIGIN||parsed.chainId!==CONTRACT_CHAIN_ID)throw Error('Invalid sign-in message');
+    const origin=siteOrigin(req);const {message,signature}=z.strictObject({message:z.string().max(3000),signature:Signature}).parse(req.body);const parsed=parseSiweMessage(message);
+    if(!parsed.address||!parsed.nonce||!validateSiweMessage({message:parsed,domain:new URL(origin).host})||parsed.uri!==origin||parsed.chainId!==CONTRACT_CHAIN_ID)throw Error('Invalid sign-in message');
     if(!await verifyMessage({address:parsed.address,message,signature:signature as Hex}))throw Error('Wallet signature invalid');
     const nonce=await db.query('DELETE FROM auth_nonces WHERE nonce=$1 AND owner=$2 AND expires_at>$3 RETURNING nonce',[parsed.nonce,parsed.address.toLowerCase(),Date.now()]);if(!nonce.rows.length)throw Error('Sign-in challenge expired or already used');
     const token=randomBytes(32).toString('hex');await db.query('INSERT INTO sessions VALUES($1,$2,$3)',[digest(token),parsed.address.toLowerCase(),Date.now()+86400000]);
-    reply.setCookie('hh_session',token,{path:'/',httpOnly:true,sameSite:'strict',secure:config.PUBLIC_ORIGIN.startsWith('https:'),maxAge:86400});return {owner:parsed.address.toLowerCase()};
+    reply.setCookie('hh_session',token,{path:'/',httpOnly:true,sameSite:'strict',secure:origin.startsWith('https:'),maxAge:86400});return {owner:parsed.address.toLowerCase()};
   });
   /** Resolve the current owner from the session cookie. */
   app.get('/api/me',async(req)=>({owner:await owner(req)}));
