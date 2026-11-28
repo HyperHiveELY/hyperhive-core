@@ -31,7 +31,9 @@ export function useFundingWallet(owner:Address,preview:boolean){
  async function choose(wallet:WalletChoice){
   const accounts=await wallet.provider!.request({method:'eth_requestAccounts'});
   if(!isAddress(accounts?.[0]??''))throw Error('Wallet did not provide an EVM account');
-  setSelected({wallet,address:accounts[0].toLowerCase() as Address});
+  const address=accounts[0].toLowerCase() as Address;
+  setSelected({wallet,address});
+  return address;
  }
  return {payer:selected?.address??active?.address??owner,provider:selected?.wallet.provider,name:selected?.wallet.name??active?.name,
   connected:!!(selected||active||unlocked),choices,choose};

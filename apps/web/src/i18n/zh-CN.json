@@ -3097,5 +3097,21 @@
   "Elysium wallet": "Elysium 钱包",
   "Crew receives": "团队到账",
   "You can return to this crew while the transfer settles.": "等待转账到账期间，你可以随时返回查看团队。",
-  "Copy funding address": "复制入金钱包地址"
+  "Copy funding address": "复制入金钱包地址",
+  "Your starter settings are ready. Save a backup to create the crew.": "初始设置已就绪。设置备份密码后即可创建团队。",
+  "Connect & fund crew": "连接钱包并为团队入金",
+  "Start your crew": "启动交易团队",
+  "Authorize the trading agent to place and close orders until your policy expires. It cannot withdraw funds.": "授权交易代理在策略有效期内下单和平仓。代理无权提取资金。",
+  "Your signature starts real trading. Losses can exceed your weekly risk budget.": "签名后将开始实盘交易。亏损可能超过每周风险预算。",
+  "Approve & start trading": "授权并启动交易",
+  "Your crew is still waiting for readiness checks. Review its status before starting.": "团队的就绪检查尚未通过。启动前请核对团队状态。",
+  "Crew or wallet changed. Review your crew again.": "团队或钱包已更改。请重新核对团队。",
+  "This crew is already being started.": "此团队正在启动中。",
+  "Checkout changed. Review the current purchase before paying.": "结算信息已变更。请先核对再支付。",
+  "Another wallet window is reviewing this purchase.": "另一个钱包窗口正在核对此笔交易。",
+  "Missing Elysium transaction hash.": "缺少 Elysium 交易哈希。",
+  "5 USDC on Elysium buys 5,000 AI credits. Your wallet shows the HYPE network fee.": "在 Elysium 上支付 5 USDC 可获得 5,000 个 AI 点数。钱包会显示所需的 HYPE 网络费。",
+  "Pay 5 USDC": "支付 5 USDC",
+  "Creating your crew downloads its encrypted backup. Keep the file and password. Trading losses can exceed your risk budget.": "创建团队时会下载加密备份。请妥善保存文件和密码。交易亏损可能超过风险预算。",
+  "Reconnect your wallet to create a crew with your starter settings.": "重新连接钱包，即可使用初始设置创建团队。"
 }

@@ -60,11 +60,20 @@ export function ElysiumFunding({crew,owner,amount,preview,checkAmount,onRefresh,
   try{await navigator.clipboard.writeText(payer);setCopied(true);}
   catch{setError('Copy unavailable. Select the address to copy it.');}
  }
- async function fund(){
-  if(preview||signing.current||record||!current||short||!wallet.connected)return;
+ async function fund(connectOnlyWallet=false){
+  if(preview||signing.current||record||!current||short||(!wallet.connected&&!connectOnlyWallet))return;
   if(current.expires<=Date.now()){setRevision(v=>v+1);return;}
   signing.current=true;setBusy(true);setError('');setStatus('');
-  try{await payCrewQuote(current,checkAmount,wallet.provider);}
+  try{
+   let provider=wallet.provider;
+   if(connectOnlyWallet){
+    if(wallet.choices.length!==1)return;
+    const choice=wallet.choices[0],address=await wallet.choose(choice);
+    if(address.toLowerCase()!==current.payer.toLowerCase())return;
+    provider=choice.provider;
+   }
+   await payCrewQuote(current,checkAmount,provider);
+  }
   catch(e){setError((e as Error).message);refresh.current();}
   finally{setRecord(pendingCrewBridge(crew));signing.current=false;setBusy(false);}
  }
@@ -83,15 +92,16 @@ export function ElysiumFunding({crew,owner,amount,preview,checkAmount,onRefresh,
   {short&&current&&<div className="payment-shortfall">
    <strong><Wallet size={17}/>{uiText('Add to your paying wallet on Elysium')}</strong>
    <p>{[current.usdcMissing>0n?formatUnits(current.usdcMissing,6)+' USDC':'',current.hypeMissing>0n?formatEther(current.hypeMissing)+' HYPE':''].filter(Boolean).join(' + ')}</p>
-   <div className="payment-address"><code>{payer}</code>
-    {!wallet.connected&&<button type="button" aria-label={uiText(copied?'Address copied':'Copy address')} onClick={copyAddress}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}</div>
+   <div className="payment-address"><code>{payer}</code></div>
    <small role="status">{uiText(copied?'Address copied':'Your balance refreshes automatically.')}</small>
   </div>}
   {quoteError&&<p role="alert">{uiText(quoteError)}</p>}
-  {preview?<button className="primary" disabled>{uiText('Fund crew with USDC')}{!short&&!busy&&<ArrowRight size={15}/>}</button>:wallet.connected?<button className="primary" disabled={busy||(!quoteError&&!current)} onClick={quoteError?()=>setRevision(v=>v+1):short?copyAddress:fund}>
-   {uiText(busy?'Confirm in your wallet':quoteError?'Retry quote':!current?'Getting your quote…':short?(copied?'Address copied':'Copy funding address'):'Fund crew with USDC')}{!short&&!busy&&<ArrowRight size={15}/>}</button>:
+  {preview?<button className="primary" disabled>{uiText('Fund crew with USDC')}</button>:
+   short?<button className="primary" disabled={busy} onClick={copyAddress}>{copied?<Check size={16}/>:<Copy size={16}/>} {uiText(copied?'Address copied':'Copy funding address')}</button>:
+   wallet.connected||wallet.choices.length===1?<button className="primary" disabled={busy||(!quoteError&&!current)} onClick={quoteError?()=>setRevision(v=>v+1):()=>fund(!wallet.connected)}>
+    {uiText(busy?'Confirm in your wallet':quoteError?'Retry quote':!current?'Getting your quote…':wallet.connected?'Fund crew with USDC':'Connect & fund crew')}<ArrowRight size={15}/></button>:
    <button className="primary" disabled={busy} onClick={()=>{if(wallet.choices.length)setPicker(true);else onWallet();}}>{uiText('Connect or unlock wallet')}</button>}
-  {wallet.choices.length>0&&!picker&&wallet.connected&&<button className="inline-link funding-route" disabled={busy} onClick={()=>setPicker(true)}>{uiText('Change paying wallet')}</button>}
+  {!picker&&!preview&&(short||wallet.connected&&wallet.choices.length>0)&&<button className="inline-link funding-route" disabled={busy} onClick={()=>wallet.choices.length?setPicker(true):onWallet()}>{uiText('Change paying wallet')}</button>}
   {picker&&<div className="funding-wallets">{wallet.choices.map(w=><button key={w.id} disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await wallet.choose(w);setPicker(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>{w.name}</button>)}<button disabled={busy} onClick={onWallet}>{uiText('Use saved wallet')}</button><button disabled={busy} onClick={()=>setPicker(false)}>{uiText('Cancel')}</button></div>}
   {!preview&&!busy&&<details><summary>{uiText('Transfer details')}</summary><dl className="funding-signers"><dt>{uiText('Paying wallet')} {wallet.name}</dt><dd><code>{payer}</code></dd><dt>{uiText('Crew receives on HyperCore')}</dt><dd>{amount} USDC · <code>{crew}</code></dd></dl></details>}
   {status&&<p role="status">{uiText(status)}</p>}{error&&<p role="alert">{uiText(error)}</p>}

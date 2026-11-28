@@ -9,11 +9,11 @@ import type {DialogFields} from './CrewDialogs.js';
 import {TradingAcknowledgment} from './TradingAcknowledgment.js';
 import type {Api} from './ResearchPages.js';
 
-type Props={api?:Api;fields:DialogFields;change:<K extends keyof DialogFields>(key:K,value:DialogFields[K])=>void;markets:any[];busy:boolean;onSubmit:()=>void;onCancel:()=>void;editing?:boolean;flat?:boolean;unlocked?:boolean;onUnlock?:()=>void};
+type Props={api?:Api;fields:DialogFields;change:<K extends keyof DialogFields>(key:K,value:DialogFields[K])=>void;markets:any[];busy:boolean;onSubmit:()=>void;onCancel?:()=>void;editing?:boolean;flat?:boolean;unlocked?:boolean;onUnlock?:()=>void};
 
 const policyFields=Policy.pick({name:true,markets:true,weeklyBudget:true,maxAccountValue:true,plan:true});
 export function CrewBuilder({api,fields:f,change,markets,busy,onSubmit,onCancel,editing=false,flat=true,unlocked=false,onUnlock}:Props){
- const steps=editing?['Markets','Limits','Review']:['Crew settings','Review & secure'];
+ const steps=['Markets','Limits','Review'];
  const limit=f.plan==='pro'?30:10,available=new Set(markets.map(m=>m.name));
  const marketsValid=f.chosen.length>0&&f.chosen.length<=limit&&f.chosen.every(c=>available.has(c));
  const [step,setStep]=useState(0),[validation,setValidation]=useState('');
@@ -30,10 +30,10 @@ export function CrewBuilder({api,fields:f,change,markets,busy,onSubmit,onCancel,
  </>;
  return <div className="crew-builder">
   <div className="guided-eyebrow">{editing?uiText("Trading rules"):uiText("New crew")} <span>{uiText("Hyperliquid mainnet")}</span></div>
-  <ol className="step-rail" aria-label={editing?uiText("Trading rules progress"):uiText("Create crew progress")}>{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} className={i<step?'complete':i===step?'current':''}><span>{i<step?<Check size={13}/>:i+1}</span>{uiText(label)}</li>)}</ol>
+  {editing&&<ol className="step-rail" aria-label={editing?uiText("Trading rules progress"):uiText("Create crew progress")}>{steps.map((label,i)=><li key={label} aria-current={step===i?'step':undefined} className={i<step?'complete':i===step?'current':''}><span>{i<step?<Check size={13}/>:i+1}</span>{uiText(label)}</li>)}</ol>}
   <div className="builder-stage">
-   <h2 id="dialog-title" ref={heading} tabIndex={-1}>{uiText(editing?['What will your crew trade?','Set trading limits.','Review your crew.'][step]:['Set up your crew','Review & secure your crew'][step])}</h2>
-   <p className="stage-intro">{uiText(editing?['Choose the Hyperliquid markets your scouts will watch.','These limits become part of your signed policy.','Review the new policy before signing.'][step]:['Choose what your scouts can trade and how much they can use.','Check the policy you will sign, then save an encrypted backup.'][step])}</p>
+   <h2 id="dialog-title" ref={heading} tabIndex={-1}>{uiText(editing?['What will your crew trade?','Set trading limits.','Review your crew.'][step]:'Set up your crew')}</h2>
+   <p className="stage-intro">{uiText(editing?['Choose the Hyperliquid markets your scouts will watch.','These limits become part of your signed policy.','Review the new policy before signing.'][step]:'Your starter settings are ready. Save a backup to create the crew.')}</p>
    <fieldset disabled={busy}>
    {step===0&&<>
     {editing?<TradingMarketPicker markets={markets} chosen={f.chosen} limit={limit} onChange={value=>change('chosen',value)}/>:<div className="crew-settings-list">
@@ -46,17 +46,18 @@ export function CrewBuilder({api,fields:f,change,markets,busy,onSubmit,onCancel,
     {limits}
    </>}
    {step===2&&<div className="builder-review"><div className="builder-review-name"><ShieldCheck size={24}/><div><h3>{f.name}</h3><span>{f.chosen.join(' · ')}</span></div></div>{[['Markets',f.chosen.join(' · '),0],['Weekly risk budget',usd(f.budget),1],['Account limit',usd(f.cap),1],['Scouts',f.plan==='crew'?'3 scouts':'5 scouts',1]].map(([label,value,target])=><div className="review-line" key={label}><span>{uiText(label)}</span><b>{uiText(value)}</b><button aria-label={uiText("Edit ")+uiText(label)} onClick={()=>go(Number(target))}>{uiText("Edit")}</button></div>)}<div className="review-line"><span>{uiText("Policy duration")}</span><b>{uiText("180 days")}</b></div><p>{editing?uiText("Signing replaces your policy and pauses new entries. Approve the new agent, then choose Start when you’re ready."):uiText("Creation signs your policy. Trading starts only after funding, agent approval and a separate Start confirmation.")}</p>{editing&&!flat&&<p className="negative">{uiText("Close existing positions and cancel open orders before changing trading rules.")}</p>}{editing&&!unlocked&&<div className="policy-unlock"><h3>{uiText("Unlock your crew wallet to sign.")}</h3><p>{uiText("Use this crew’s encrypted backup. Your password stays in the app.")}</p><label>{uiText("Encrypted backup")}<input type="file" accept=".json,application/json" onChange={e=>change('backup',e.target.files?.[0]??null)}/></label><label>{uiText("Backup password")}<PasswordInput value={f.password} autoComplete="current-password" onChange={e=>change('password',e.target.value)}/></label><button type="button" disabled={busy||!f.backup||!f.password} onClick={onUnlock}><LockKeyhole size={15}/>{uiText("Unlock crew wallet")}</button></div>}</div>}
-   {!editing&&step===1&&<>
-    <dl className="crew-policy-slip">
-     <div><dt>{uiText('Markets')}</dt><dd>{f.chosen.join(' · ')}</dd></div>
-     <div><dt>{uiText('Weekly risk budget')}</dt><dd>{f.budget} USDC</dd></div>
-     <div><dt>{uiText('Account limit')}</dt><dd>{f.cap} USDC</dd></div>
-     <div><dt>{uiText('Scouts')}</dt><dd>{f.plan==='crew'?3:5}</dd></div>
-     <div><dt>{uiText('Policy duration')}</dt><dd>{uiText('180 days')}</dd></div>
-    </dl><small>{uiText('Funding and starting your crew are separate confirmations.')}</small><div className="backup-cue"><LockKeyhole size={22}/><span><b>{uiText("Only you hold the backup password.")}</b><small>{uiText("HyperHive cannot recover it.")}</small></span></div><label>{uiText("Encrypted backup password")}<PasswordInput value={f.password} autoComplete="new-password" placeholder={uiText("At least 12 characters")} onChange={e=>change('password',e.target.value)}/></label>{api&&<TradingAcknowledgment api={api} onEligibility={setEligible}/>}<label className="checkbox"><input type="checkbox" checked={f.accepted} onChange={e=>change('accepted',e.target.checked)}/>{uiText("I will save the encrypted backup and password. This crew uses real funds; losses can exceed the risk budget.")}</label></>}
+   {!editing&&<>
+    <small>{f.plan==='crew'?uiText('3 scouts'):uiText('5 scouts')} · {uiText('Policy duration')} {uiText('180 days')}. {uiText('Funding and starting your crew are separate confirmations.')}</small><label>{uiText("Encrypted backup password")}<PasswordInput value={f.password} autoComplete="new-password" placeholder={uiText("At least 12 characters")} onChange={e=>change('password',e.target.value)}/><small>{uiText("HyperHive cannot recover it.")}</small></label>{api&&<TradingAcknowledgment api={api} onEligibility={setEligible}/>}<small>{uiText('Creating your crew downloads its encrypted backup. Keep the file and password. Trading losses can exceed your risk budget.')}</small></>}
    </fieldset>
    {validation&&<p className="negative" role="alert">{uiText(validation)}</p>}
   </div>
-  <div className="builder-footer"><button disabled={busy} onClick={()=>step?go(step-1):onCancel}>{step?<><ArrowLeft size={15}/>{uiText("Back")}</>:uiText('Cancel')}</button>{step<steps.length-1?<button className="primary" disabled={busy} onClick={()=>go(step+1)}>{editing?uiText("Continue"):uiText("Review crew")}<ArrowRight size={15}/></button>:<button className="primary" disabled={busy||!marketsValid||!validPolicy().success||(editing?(!flat||!unlocked):(!f.accepted||f.password.length<12||(!!api&&!eligible)))} onClick={onSubmit}>{busy?uiText("Waiting…"):editing?uiText("Sign trading rules"):uiText("Create account & download backup")}</button>}</div>
+  <div className="builder-footer">{onCancel&&<button disabled={busy} onClick={()=>step?go(step-1):onCancel()}>{step?<><ArrowLeft size={15}/>{uiText("Back")}</>:uiText('Cancel')}</button>}{editing&&step<steps.length-1?<button className="primary" disabled={busy} onClick={()=>go(step+1)}>{uiText("Continue")}<ArrowRight size={15}/></button>:<button className="primary" disabled={busy||!marketsValid||!validPolicy().success||(editing?(!flat||!unlocked):(f.password.length<12||(!!api&&!eligible)))} onClick={onSubmit}>{busy?uiText("Waiting…"):editing?uiText("Sign trading rules"):uiText("Create account & download backup")}</button>}</div>
  </div>;
+}
+
+export const starterLimits={budget:'0.98',cap:'12.81'};
+export function StarterCrew({api,markets,busy,plan,onCreate}:{api:Api;markets:any[];busy:boolean;plan:DialogFields['plan'];onCreate:(fields:DialogFields)=>void}){
+ const [fields,setFields]=useState<DialogFields>(()=>({name:'My crew',chosen:['HYPE'],plan,...starterLimits,password:'',amount:'',key:'',accepted:false,backup:null}));
+ function change<K extends keyof DialogFields>(key:K,value:DialogFields[K]){setFields(current=>({...current,[key]:value}));}
+ return <CrewBuilder api={api} markets={markets} fields={fields} busy={busy} change={change} onSubmit={()=>onCreate(fields)}/>;
 }
