@@ -1,21 +1,37 @@
 # HyperHive status
 
-Checked 28 Nov 2026, 13:00 UTC, against the live API, Kinetiq Elysium (chain 99901) and Hyperliquid mainnet. Refresh it any time with `npm run status`.
+Checked 28 Nov 2026, 21:15 UTC, against the live API, Kinetiq Elysium (chain 99901) and Hyperliquid mainnet. Refresh it any time with `npm run status`.
 
 ## In one paragraph
 
-The public tools on hyperhive.tech are live: the AI scanner, the wallet check, auto exits and the $HIVE holder drop. Crew trading on Hyperliquid mainnet is still in studio validation. **No live crew trade has been published yet**: the public record list has no slips and no fills, and no crew is registered on-chain. Hourly slip roots have been anchored on Elysium since 27 Nov 2026 21:00 UTC. Posting paused from 04:05 to about 15:00 UTC on 28 Nov while the posting wallet was low on gas; the missed hours were posted once it was refilled. The Auditor role is not wired yet, and no third-party security audit has been done.
+The public tools on hyperhive.tech are live: the AI scanner, the wallet check, auto exits, Liquidation Watch and the $HIVE holder drop. Crew trading on Hyperliquid mainnet is in studio validation, and **the first live crew trade has been made and verified end to end** (below). The hosted signer runs the current release on Phala, approved on-chain with no waiting period, and hourly slip roots are anchored on Elysium. The Auditor role is not wired yet, and no third-party security audit has been done.
+
+## First live crew trade (studio validation)
+
+| | |
+| --- | --- |
+| Time | 28 Nov 2026, 20:24:21 UTC |
+| Trade | Long 0.16 HYPE at $62.579 (about $10), Hyperliquid mainnet, crew `6c1d8200-6e01-4ace-a3a0-ed5e61a0414a` |
+| Exits placed with the entry | Stop Market $61.661 and Take Profit Market $66.624, full size, reduce-only |
+| Hyperliquid order | `618922346155`, fill `340328564030451`, client order ID `0x755587461c30d162d81d36d0802a91d4` |
+| Signed slip | `0x755587461c30d162d81d36d0802a91d40bbdd6764316b433537e1e201a822591` |
+| Hourly root (20:00 UTC hour) | `0x12e6d742f9c4a95f5adfd2e640b51aa8d9d95beeb22214b627487707033dae43`, 4 signed slips |
+| Anchored on Elysium | SlipRoot `0x14F40859807282E3A1cFF1bE0d4Eb1F93BA2739b`, transaction `0x31f875228c2d5824a16babe9e6e672c84804560150fb8ca4e393c3b3e419acaf`, block 12400927 |
+
+`npm run verify:trail -- --crew 6c1d8200-6e01-4ace-a3a0-ed5e61a0414a --fill latest --origin https://hyperhive.tech` passes every step: public fill read from Hyperliquid, order ID matches the signed slip, slip signature chain (6 signatures from sequence 1), the signer's signed acknowledgement matches the fill, hourly archive, Merkle inclusion (2 siblings), on-chain root with `SlipRoot.verifySlip`, and the poster's active signer measurement. The Auditor step reads "not yet wired". Add `--save-bundle DIR` to keep the full evidence. This is a ~$10 validation trade; it shows how the account was traded, not what it will make.
 
 ## What is live, what is simulated, what is not done
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| AI scanner, wallet check, auto exits, $HIVE holder drop | **Live** on [hyperhive.tech](https://hyperhive.tech) | Live scans return real reads; the wallet check reads Hyperliquid directly. |
-| Trade builder | **Interface live.** Live orders from it wait for a hosted signer update | The API refuses live builder orders until trade-card signing is configured on the signer. |
-| Live crew trades | **None yet** | Public records: 0 slips, 0 fills. Public crew registry: 1 crew, not started. On-chain crew roster (`SlipRoot.crewCount()`): 0. A crew is registered on-chain before its first hosted entry. |
-| Hosted signer | **Running** on Phala (Intel TDX), mode `phala` | `/api/ready` reports the signer up. Published measurement `0x94159f04436175c922d4975791ef15e7ef085b76a6919ed4bca720f323dd76ad`. Independent quote verification: `npm run verify:signer` (see AGENT-PERMISSIONS.md). |
-| Hourly slip roots | **Anchored hourly** since the 27 Nov 21:00 UTC hour, all empty so far (0 slips). Paused 28 Nov 04:05 to about 15:00 UTC while the poster was low on gas; the missed hours were then posted | `SlipRoot.lastHour()` read 28 Nov 14:00 UTC at 15:25 UTC. Poster `0x2397c78dD344F119566AC50c5F311f2453Cf8977` holds about 0.44 HYPE on Elysium, about 0.0008 HYPE a day at current gas |
-| Auditor | **Not yet wired** | `SlipRoot.auditor()` = `0x0000000000000000000000000000000000000000`. `setAuditor` is a one-time owner call through the governance timelock; Auditor bonds are a later step. Until then records are "not audited". |
+| AI scanner, wallet check, auto exits, Liquidation Watch, $HIVE holder drop | **Live** on [hyperhive.tech](https://hyperhive.tech) | Live scans return real reads; the wallet check reads Hyperliquid directly; Liquidation Watch only sends reduce-only orders. |
+| Decision log | **Live** on record pages | Every card, killed and rejected ones too, gets a gapless per-crew number. On-chain card roots switch on with a later SlipRoot update. |
+| Trade builder | **Live for studio validation** | Live orders are enabled for the studio validation crew; other crews use virtual funds until trade-card signing opens to them. |
+| Live crew trades | **First trade verified** | See above. Public record for that crew: 1 fill matched, 0 unmatched. |
+| Hosted signer | **Running** on Phala (Intel TDX), mode `phala` | Image `ghcr.io/hyperhiveely/hyperhive-signer@sha256:bf30e189192c018f84d3dc4fc1e4e6690ec9d6b40aaf62b34969e7c83eb82971`, measurement `0x8537213d99e96d634ffdd6fd582fe1a3afc007862222ffc03fa0a2ecde205dcf`, active in the registry. Identity and quote at `/api/signer/identity`; check with `npm run verify:signer`. |
+| Hourly slip roots | **Anchored hourly** on SlipRoot `0x14F4…739b` | Earlier hours (27 Nov 21:00 to 28 Nov 18:00 UTC) remain on the previous SlipRoot `0x705d…7275`. |
+| $HIVE locking | **Built, not deployed** | The Tokens page reads "Locking opens soon" until HiveLock is deployed (`npm run deploy:hive-lock`). |
+| Auditor | **Not yet wired** | `SlipRoot.auditor()` = `0x000…000`. Until then records are "not audited". |
 | Paper crews and the walkthrough | **Simulated** | Paper money and example screens. They prove nothing about real fills. |
 | External security audit | **Not done** | Scope to book: [SECURITY.md](SECURITY.md#external-security-review). HyperHive Auditors check trade records; they are not a security audit. |
 
@@ -23,10 +39,11 @@ The public tools on hyperhive.tech are live: the AI scanner, the wallet check, a
 
 | Item | Address | Read from |
 | --- | --- | --- |
-| SlipRoot | `0x705d93541aaf4719d792540ebb92aaf75c4d7275` | `ROOT_CONTRACT` |
-| MeasurementRegistry | `0xA3Bb08B0CAD14157B2F44662750a72c0557be6Da` | `SlipRoot.registry()` |
-| Governance timelock (owner) | `0x146Fe93af213d34bd16268F3E0eCc88aC537dAdd`, delay 172,800 s (48 h) in the current deployment; the no-delay core contracts replace it at the next deployment | `SlipRoot.owner()`, `getMinDelay()` |
-| Root poster | `0x2397c78dD344F119566AC50c5F311f2453Cf8977` | Latest `SlipRoot.slips(hour)` |
+| SlipRoot | `0x14F40859807282E3A1cFF1bE0d4Eb1F93BA2739b` | `ROOT_CONTRACT` |
+| MeasurementRegistry | `0x601da021AbC65a9278484D236C763861CF23C18C`, owned by the team wallet; a new signer measurement is approved in one call | `SlipRoot.registry()`, `owner()` |
+| Governance (SlipRoot owner) | `0x48a209B89d8A8a46a5742376fA6683CB5D6da4e5`, no minimum delay | `SlipRoot.owner()`, `getMinDelay()` |
+| Root poster (signer) | `0x2397c78dD344F119566AC50c5F311f2453Cf8977` | Latest `SlipRoot.slips(hour)` |
+| Previous SlipRoot (history to 28 Nov 18:00 UTC) | `0x705d93541aaf4719d792540ebb92aaf75c4d7275` | earlier hourly roots |
 | Auditor | unset (`0x000…000`) | `SlipRoot.auditor()` |
 | $HIVE | `0xeb53b31d32efeded72d72711f8c318dbcb415834`, 18 decimals, about 1 billion supply | token contract |
 
@@ -34,12 +51,10 @@ Trading happens on Hyperliquid mainnet.
 
 ## Before crews open beyond studio validation
 
-1. Top up the root poster and confirm hourly roots resume.
-2. Deploy the no-delay core contracts (Governance, MeasurementRegistry and SlipRoot) and switch the app to them. Then redeploy the signer with the protective-order fix, restricted agent scope and identity publishing, and approve its measurement and poster in one call, with no waiting period.
-3. Run `npm run testnet:e2e` and publish its report.
-4. Make one studio validation trade and publish its evidence pack (VERIFY.md), checked with `npm run verify:trail`.
-5. Wire the Auditor and have at least two independent operators.
-6. Book the external security review.
+1. Deploy HiveLock and switch locking on.
+2. Wire the Auditor and have at least two independent operators.
+3. Book the external security review.
+4. Open live trade-card signing beyond the studio validation crew.
 
 ## Empty hours and archive labels
 

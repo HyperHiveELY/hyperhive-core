@@ -78,11 +78,11 @@ Inside the [workspace](https://hyperhive.tech/dashboard) you also get the **trad
 
 | | Area | State |
 |:-:|---|---|
-| 🟢 | Website, AI scanner, wallet check, auto exits, $HIVE drop | Live |
+| 🟢 | Website, AI scanner, wallet check, auto exits, Liquidation Watch, $HIVE drop | Live |
 | 🟢 | Hosted signer | Running on Phala (Intel TDX) |
-| 🟡 | Trade builder | Works with virtual funds now; live orders wait for the next signer update |
+| 🟡 | Trade builder | Live orders enabled for the studio validation crew; virtual funds for everyone else for now |
 | 🟢 | Hourly slip roots | Anchored on Elysium every hour since 27 Nov 21:00 UTC |
-| 🟡 | Crews | Studio validation. No live crew trade published yet |
+| 🟢 | Crews | Studio validation. First live trade made and verified end to end, see [STATUS.md](STATUS.md) |
 | ⚪ | Auditor | Not yet wired |
 | ⚪ | External security review | Not yet done. Scope in [SECURITY.md](SECURITY.md) |
 
@@ -192,10 +192,11 @@ All on **Kinetiq Elysium, chain ID 99901**. The team wallet approves signer meas
 
 | Contract | Address | Deployed (UTC) | Deployment transaction |
 |---|---|---|---|
-| Governance timelock | `0x146Fe93af213d34bd16268F3E0eCc88aC537dAdd` | 27 Nov 2026 19:05 · block 11751123 | `0x810f17212e6af874c603e03a2764b192ced5a3cb1679ca4e4195037807ce09e7` |
-| MeasurementRegistry | `0xA3Bb08B0CAD14157B2F44662750a72c0557be6Da` | 27 Nov 2026 21:24 · block 11803973 | `0x59a9e801d8c115b1757747ffe9d8f4bc86c6e76c30cbb9ec308b8c558497d717` |
-| SlipRoot | `0x705d93541aaf4719d792540ebb92aaf75c4d7275` | 27 Nov 2026 21:25 · block 11804382 | `0xe602a1b518f218a7448d6945065d506fc1d3aea0fd12d8ab70715dc404dde3d7` |
+| Governance (no delay) | `0x48a209B89d8A8a46a5742376fA6683CB5D6da4e5` | 28 Nov 2026 18:04 · block 12312512 | `0xd3e61cf7513640649d20cf5d95b35afdc395042def3109be1622df109954328f` |
+| MeasurementRegistry | `0x601da021AbC65a9278484D236C763861CF23C18C` | 28 Nov 2026 18:04 · block 12312578 | `0x722c1f78ebf481102b50f114ce027b2925a2ae7d5c5e56ee9c4effead3480379` |
+| SlipRoot | `0x14F40859807282E3A1cFF1bE0d4Eb1F93BA2739b` | 28 Nov 2026 18:04 · block 12312653 | `0xd08acc61957d37ba6e4b32042956ef77632a39e6dae257f645629ea0d1786e9a` |
 | $HIVE | `0xeb53b31d32efeded72d72711f8c318dbcb415834` | 28 Nov 2026 01:34 · block 11902528 | `0x94c6eb5437f05907ec3ecab5f379def3af3740f69d7d2a1c108ce3a5a01c0561` (created through a token launch contract) |
+| Previous contracts (27 Nov) | Governance `0x146F…dAdd`, MeasurementRegistry `0xA3Bb…e6Da`, SlipRoot `0x705d…7275` (holds the hourly roots up to 28 Nov 18:00 UTC) | 27 Nov 2026 19:05–21:25 | `0x810f…09e7`, `0x59a9…d717`, `0xe602…d3d7` |
 
 Check any row with `cast tx <transaction> --rpc-url https://rpc.elysium.kinetiq.xyz`. The legacy FeeSplitter code specifies 80% to worker operators, 10% treasury, 5% to the Auditor destination and 5% to buy and burn $HIVE; this does not establish current fee activity. See [STATUS.md](STATUS.md) and [SECURITY.md](SECURITY.md) for the authority model and invariants.
 
@@ -208,9 +209,10 @@ Check any row with `cast tx <transaction> --rpc-url https://rpc.elysium.kinetiq.
 | Public repository created | 27 Nov 2026 14:49 | GitHub repository creation time |
 | Governance timelock deployed | 27 Nov 2026 19:05 | Elysium transaction `0x810f…09e7` |
 | MeasurementRegistry and SlipRoot deployed | 27 Nov 2026 21:24–21:25 | Elysium transactions `0x59a9…d717`, `0xe602…d3d7` |
+| Core contracts redeployed without a waiting period | 28 Nov 2026 18:04 | Elysium transactions `0xd3e6…328f`, `0x722c…0379`, `0xd08a…6e9a` |
 | First hourly slip root anchored | Hour of 27 Nov 2026 21:00 | `SlipRoot.slips(hour)` on Elysium |
 | $HIVE deployed | 28 Nov 2026 01:34 | Elysium transaction `0x94c6…0561` |
-| First live crew trade | Not yet | Will be published with its evidence pack ([VERIFY.md](VERIFY.md)) |
+| First live crew trade | 28 Nov 2026 20:24 UTC | 0.16 HYPE long, root anchored on Elysium in transaction `0x31f8…acaf`; evidence in [STATUS.md](STATUS.md) |
 
 ## Security
 
