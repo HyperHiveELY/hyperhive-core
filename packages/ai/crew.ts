@@ -35,8 +35,10 @@ export async function inference(db:Database,crew:Crew){
 export async function analyze(db:Database,crew:Crew,market:Snapshot|Snapshot[],lens:string){
   const pack=Array.isArray(market)?market:[market];if(!pack.length||pack.length>3)throw Error('Scouts accept at most three pre-screened markets');
   const {scout,skeptic,call}=await inference(db,crew);
-  const suggestion=await call(scout,SCOUT,{lens,markets:pack},Scout);
-  const card=(suggestion.value as z.infer<typeof Scout>).card;if(!card)return;
+  const suggestion=await call(scout,SCOUT,{lens,markets:pack,...(crew.entry_strategy?{entryStrategy:crew.entry_strategy}:{})},Scout);
+  const card=(suggestion.value as z.infer<typeof Scout>).card;if(!card){if(crew.entry_strategy)await event(db,crew.id,'scout_wait','Scout found no qualifying '+lens+' setup.');return;}
+  const side=crew.entry_strategy?.side;
+  if(side&&side!=='either'&&card.side!==side){await event(db,crew.id,'scout_wait','Scout idea skipped because its direction is outside the crew strategy.');return;}
   const decisionId=randomUUID(),proposedAt=Date.now();
   const proposed={decisionId,card,model:suggestion.model,skepticModel:skeptic,promptHash:suggestion.promptHash,skepticPromptHash:hash(SKEPTIC),inputsHash:hash(pack),policyHash:hash(crew.policy)};
   const proposedId=hash({crew:crew.id,body:proposed,now:proposedAt});

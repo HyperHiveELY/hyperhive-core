@@ -166,3 +166,15 @@ it('limits each owner to 10 drafts an hour',async()=>{
   expect((await post(app,{text:'Trade BTC trends'},other)).statusCode).toBe(200);
  }finally{await app.close();}
 });
+
+it('uses the selected Scout and carries earlier messages into an executable candle rule',async()=>{
+ const chat={messages:['Trade HYPE above $40 on a 15m close','Buy only, use 25 USDC'],models:{scout:'test/scout',skeptic:'test/skeptic'}};
+ const entry={lenses:['levels'],side:'long',trigger:{interval:'15m',direction:'above',price:40}};
+ const output={...reply({markets:['HYPE']}),entry,startingAmount:25,unsupported:null};
+ const provider=vi.spyOn(ChatCompletionsProvider.prototype,'infer').mockResolvedValue(result(output));
+ const draft=await draftCrew(db,'',live,chat);
+ expect(draft).toMatchObject({strategy:entry,startingAmount:25,markets:['HYPE']});
+ expect(JSON.parse(provider.mock.calls[0][0].user).payload.messages).toEqual(chat.messages);
+ provider.mockResolvedValue(result({...output,unsupported:'Which candle interval?'}));
+ await expect(draftCrew(db,'',live,chat)).rejects.toMatchObject({statusCode:422});
+});

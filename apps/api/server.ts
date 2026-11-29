@@ -1,3 +1,5 @@
+import {CrewSetup} from '../../packages/core/entry-strategy.js';
+import {validateOnboardingModels} from './crew-models.js';
 import {registerCrewModels} from './crew-models.js';
 import {registerTelegramPosts} from './telegram-posts.js';
 import {registerDecisions} from './decisions.js';
@@ -134,11 +136,17 @@ export async function createServer(db:Database){
   app.get('/api/crews',async(req)=>({crews:(await db.query<Crew>('SELECT * FROM crews WHERE owner=$1 ORDER BY created_at',[await owner(req)])).rows}));
   /** Validate owner, signature, origin, eligible markets and plan limits before enrollment. */
   app.post('/api/crews',async(req)=>{
-    const who=await owner(req);await requireAccess(db,who);const {policy,signature,sealed,startAmount}=z.strictObject({policy:Policy,signature:Signature,sealed:Sealed.optional(),startAmount:z.number().positive().max(1000000).optional()}).parse(req.body);
+    const who=await owner(req);await requireAccess(db,who);const {policy,signature,sealed,startAmount,setup}=z.strictObject({setup:CrewSetup.optional(),policy:Policy,signature:Signature,sealed:Sealed.optional(),startAmount:z.number().positive().max(1000000).optional()}).parse(req.body);
     // The start card's amount is only a funding suggestion. It stays outside the signed policy and within its account limit.
     if(startAmount!==undefined&&startAmount>policy.maxAccountValue)throw Error('Starting amount is above the account limit');
     if(policy.owner!==who||policy.origin!==config.PUBLIC_ORIGIN||!await verifyPolicy(policy,signature))throw Error('Trading policy signature invalid');
     if(policy.plan==='crew'&&policy.markets.length>10)throw Error('A 3-scout crew can trade up to 10 markets');
+    if(setup){
+     if(config.LIVE_TRADING_ENABLED==='true'&&!(await db.query("SELECT role FROM heartbeats WHERE role='worker' AND updated_at>$1 AND details->>'entryStrategyVersion'='1'",[Date.now()-90000])).rows.length)throw Object.assign(Error('The strategy worker is updating. Try again shortly.'),{statusCode:503});
+     await validateOnboardingModels(setup.models);
+     if(setup.strategy.trigger&&policy.markets.length!==1)throw Error('Choose one market for a candle trigger');
+     if(policy.plan==='crew'&&setup.strategy.lenses.some(l=>l==='reversion'||l==='volbreak'))throw Error('This strategy requires a Pro crew');
+    }
     const crewLimit=policy.plan==='pro'?await crewLimitFor(who):0;
     const allowed=(await markets()).map(m=>m.name);if(policy.markets.some(m=>!allowed.includes(m)))throw Error('Unsupported market');
     await db.transaction(async tx=>{
@@ -146,6 +154,10 @@ export async function createServer(db:Database){
      const count=(await tx.query<{n:string}>("SELECT count(*)::text n FROM crews WHERE owner=$1 AND policy->>'plan'='pro'",[who])).rows[0];
      if(policy.plan==='pro'&&Number(count.n)>=crewLimit)throw Error('Your wallet has reached its 5-scout crew limit.');
      await tx.query('INSERT INTO crews(id,owner,account,policy,signature,created_at,start_amount) VALUES($1,$2,$3,$4,$5,$6,$7)',[policy.crewId,who,policy.account,JSON.stringify(policy),signature,Date.now(),startAmount??null]);
+     if(setup){
+      await tx.query('UPDATE crews SET entry_strategy=$1 WHERE id=$2',[JSON.stringify(setup.strategy),policy.crewId]);
+      await tx.query('INSERT INTO crew_models(crew_id,scout,skeptic,revision,updated_at) VALUES($1,$2,$3,1,$4)',[policy.crewId,setup.models.scout,setup.models.skeptic,Date.now()]);
+     }
      // Saving the wallet-sealed key in the same transaction means a crew never exists without its unlock copy.
      if(sealed){if(sealed.issuedAt!==policy.issuedAt)throw Error('Wallet unlock does not match this policy');await storeSeal(tx,{id:policy.crewId,owner:who,account:policy.account},sealed);}
     });return {id:policy.crewId};
@@ -197,6 +209,8 @@ export async function createServer(db:Database){
   });
   /** Install the next signed policy generation after checking in-flight and open exposure. */
   app.post<{Params:{id:string}}>('/api/crews/:id/renew',async(req)=>{const old=await crew(req,req.params.id);const {policy,signature}=z.strictObject({policy:Policy,signature:Signature}).parse(req.body);
+    if(old.entry_strategy?.trigger&&(policy.markets.length!==1||policy.markets[0]!==old.policy.markets[0]))throw Error('A candle trigger stays with its original market. Create a new crew to change its market.');
+    if(old.entry_strategy?.lenses.some(l=>l==='reversion'||l==='volbreak')&&policy.plan!=='pro')throw Error('This strategy requires a Pro crew');
     if(policy.owner!==old.owner||policy.account!==old.account||policy.crewId!==old.id||policy.generation!==old.policy.generation+1||policy.origin!==config.PUBLIC_ORIGIN||!await verifyPolicy(policy,signature))throw Error('Renewal policy mismatch');
     const upgrade=old.policy.plan!=='pro'&&policy.plan==='pro',crewLimit=upgrade?await crewLimitFor(old.owner):0;
     await db.transaction(async tx=>{

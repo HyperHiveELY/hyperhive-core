@@ -65,3 +65,9 @@ it('holds an in-flight pair and fails closed when a selected model disappears',a
  vi.spyOn(models,'catalog').mockResolvedValue(available.slice(1));await expect(inference(db,crew)).rejects.toThrow('collection');
 });
 it('changes the review quote when the price or available collection changes',()=>{const choices=modelChoices(available,0);expect(modelQuote(choices,0)).not.toBe(modelQuote(choices,100));expect(modelQuote(choices,0)).not.toBe(modelQuote(choices.slice(1),0));});
+
+it('shows the same priced collection before a crew exists and requires an owner session',async()=>{
+ expect((await app.inject({url:'/api/onboarding/models'})).statusCode).toBe(401);
+ const result=await app.inject({url:'/api/onboarding/models',headers});
+ expect(result.json()).toMatchObject({defaults,quote:modelQuote(modelChoices(available,1500),1500)});
+});

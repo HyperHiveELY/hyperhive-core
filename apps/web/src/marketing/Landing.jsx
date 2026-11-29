@@ -68,7 +68,7 @@ function Hero() {
           <Kicker tone="green">{uiText("A Trading Crew For Hyperliquid")}</Kicker>
           <h1 id="lp-hero-title">{uiText("AI Proposes The Trade. ")}<span className="lp-accent">{uiText("Code Defines")}</span>{uiText(" The Boundaries.")}</h1>
           <div className="lp-actions">
-            <ActionLink href={primaryAction.href}>{uiText(primaryAction.label)}</ActionLink>
+            <ActionLink href="/dashboard/new">{uiText('Create my crew')}</ActionLink>
             {walkthrough
               ? <ActionLink href="/demo" variant="light">{uiText("Watch the 1-minute demo")}</ActionLink>
               : <ActionLink href="/#how-it-works" variant="light">{uiText("See how it works")}</ActionLink>}

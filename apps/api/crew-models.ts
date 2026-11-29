@@ -7,10 +7,20 @@ import {crewModels,modelChoices,modelQuote,selectedPair,EXAMPLE_INPUT,EXAMPLE_OU
 import {integrationSettings} from '../../packages/core/integration-settings.js';
 import {modelSettings} from '../../packages/core/secrets.js';
 const Selection=z.strictObject({scout:z.string().max(200),skeptic:z.string().max(200),revision:z.number().int().nonnegative(),quote:z.string().regex(/^0x[0-9a-f]{64}$/)});
+export async function onboardingCollection(){
+ const markupBps=(await integrationSettings()).aiMarkupBps,models=modelChoices(await catalog(),markupBps);
+ return {models,markupBps,quote:modelQuote(models,markupBps)};
+}
+export async function validateOnboardingModels(selection:{scout:string;skeptic:string;quote:string}){
+ const current=await onboardingCollection();
+ if(selection.quote!==current.quote)throw Object.assign(Error('Model availability or prices changed. Refresh the collection and review again.'),{statusCode:409});
+ selectedPair(current.models,selection.scout,selection.skeptic);
+}
 /** Owner-authorized, per-crew model preferences. Never changes signing or starts a crew. */
 export function registerCrewModels(app:FastifyInstance,db:Database,owner:(req:FastifyRequest)=>Promise<string>){
  const owned=async(req:FastifyRequest,id:string)=>{const who=await owner(req);if(!(await db.query('SELECT id FROM crews WHERE id=$1 AND owner=$2',[id,who])).rows.length)throw Object.assign(Error('Crew not found'),{statusCode:404});return who;};
- const collection=async()=>{const markupBps=(await integrationSettings()).aiMarkupBps,models=modelChoices(await catalog(),markupBps);return {models,markupBps,quote:modelQuote(models,markupBps)};};
+ const collection=onboardingCollection;
+ app.get('/api/onboarding/models',async req=>{await owner(req);return {...await collection(),defaults:await modelSettings()};});
  app.get<{Params:{id:string}}>('/api/crews/:id/models',async req=>{
   const who=await owned(req,req.params.id);
   return {...await collection(),selection:await crewModels(db,req.params.id),testingExempt:await aiTestingExempt(db,who),defaults:await modelSettings(),example:{input:EXAMPLE_INPUT,output:EXAMPLE_OUTPUT},at:Date.now()};

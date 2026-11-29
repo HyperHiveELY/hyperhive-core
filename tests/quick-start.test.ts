@@ -120,6 +120,19 @@ describe('crew creation with a wallet-sealed key',()=>{
   const row=(await app.inject({url:'/api/crews',headers})).json().crews.find((c:{id:string})=>c.id===policy.crewId);
   expect(row.start_amount).toBe(25);expect(fundingTarget(row)).toBe(25);
  });
+ it('persists the approved model pair and strategy in the creation transaction',async()=>{
+  const {policy,signature,sealed}=await draft();
+  const base={type:'chat',supported_parameters:['structured_outputs'],pricing:{type:'per_token',currency:'USD',input_per_1M_tokens:.1,output_per_1M_tokens:.2}};
+  const scout='openai/gpt-4.1-mini',skeptic='anthropic/claude-haiku-4.5';
+  vi.stubGlobal('fetch',async()=>Response.json({data:[scout,skeptic].map(id=>({...base,id,name:id,owned_by:id.split('/')[0]}))}));
+  const {quote}= (await app.inject({url:'/api/onboarding/models',headers})).json();
+  const strategy={lenses:['trend'],side:'long',trigger:null};
+  const send=(modelQuote:string)=>app.inject({method:'POST',url:'/api/crews',headers,payload:{policy,signature,sealed,startAmount:25,setup:{strategy,models:{scout,skeptic,quote:modelQuote}}}});
+  expect((await send('0x'+'0'.repeat(64))).statusCode).toBe(409);
+  expect((await db.query('SELECT id FROM crews WHERE id=$1',[policy.crewId])).rows).toHaveLength(0);
+  expect((await send(quote)).statusCode).toBe(200);
+  expect((await db.query('SELECT c.entry_strategy,m.scout,m.skeptic FROM crews c JOIN crew_models m ON c.id=m.crew_id WHERE c.id=$1',[policy.crewId])).rows[0]).toEqual({entry_strategy:strategy,scout,skeptic});
+ });
  it('still creates a crew without a sealed key for clients that send a backup file only',async()=>{
   const {policy,signature}=await draft();
   expect((await app.inject({method:'POST',url:'/api/crews',headers,payload:{policy,signature}})).statusCode).toBe(200);

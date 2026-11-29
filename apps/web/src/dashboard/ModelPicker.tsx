@@ -46,4 +46,4 @@ function PairRow({role,model}:{role:string;model?:ModelChoice}){return <div clas
 function ReviewRole({role,model,onEdit}:{role:string;model:ModelChoice;onEdit:()=>void}){return <div className="model-review-role"><ModelLogo provider={model.provider}/><small>{uiText(role)}</small><h3>{model.name}</h3><p>{model.provider}</p><button className="model-text-action" onClick={onEdit}>{uiText("Change")}<ArrowUpRight size={13}/></button></div>;}
 
 const providerLogos:Record<string,string>={OpenAI:'openai.svg',Anthropic:'claude.svg',Google:'gemini.png',DeepSeek:'deepseek.ico',Mistral:'mistral.svg'};
-function ModelLogo({provider}:{provider?:string}){const src=provider&&providerLogos[provider];return <span className="model-logo" data-provider={provider} aria-hidden="true">{src?<img src={'/model-logos/'+src} alt="" width="30" height="30"/>:<Layers size={22}/>}</span>;}
+export function ModelLogo({provider}:{provider?:string}){const src=provider&&providerLogos[provider];return <span className="model-logo" data-provider={provider} aria-hidden="true">{src?<img src={'/model-logos/'+src} alt="" width="30" height="30"/>:<Layers size={22}/>}</span>;}

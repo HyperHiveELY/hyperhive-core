@@ -1,3 +1,4 @@
+import {EntryStrategy} from '../core/entry-strategy.js';
 import {z} from 'zod';
 import {Database,reserveScanCall,settleScanCall} from '../core/db.js';
 import {config} from '../core/config.js';
@@ -73,11 +74,24 @@ export function clampDraft(reply:DraftReply,live:string[]):CrewDraft{
  return {name,markets:chosen,weeklyBudget:budget,maxAccountValue:cap,plan,styles,asked,summary,notes};
 }
 /** One metered AI call on the owner's words, then deterministic clamping against live markets and policy limits. */
-export async function draftCrew(db:Database,text:string,live:string[]):Promise<CrewDraft>{
+const ConversationReply=DraftReply.extend({entry:EntryStrategy,startingAmount:z.number().positive().nullable(),unsupported:z.string().max(300).nullable()});
+type ChatInput={messages:string[];models:{scout:string;skeptic:string}};
+export async function draftCrew(db:Database,text:string,live:string[],chat?:ChatInput):Promise<CrewDraft & {strategy?:EntryStrategy;startingAmount?:number}>{
  const {scout,call}=await meteredInference({
   reserve:(model,ceiling)=>reserveScanCall(db,model,ceiling,config.CREW_DRAFT_DAILY_BUDGET_USD,'draft'),
   settle:(id,cost,status)=>settleScanCall(db,id,cost,status),
- },15000);
+ },15000,chat?.models);
+ if(chat){
+  const instructions=DRAFT_SYSTEM+' Interpret payload.messages as successive user requests. Preserve earlier rules unless changed. entry.lenses contains only the requested supported styles; if unspecified use trend, crowding and levels. entry.side is long for buy-only, short for sell-only, otherwise either. entry.trigger supports exactly one crossing of a price on a completed 15m or 1h candle. It requires a single named market. Do not infer exact triggers when none were requested. startingAmount is the requested deposit, distinct from budget and cap, otherwise null. If any material request is unsupported or ambiguous, describe what needs clarification in unsupported in the user’s language. Never silently discard a condition. Empty or unrelated requests are not understood.';
+  const r=ConversationReply.parse((await call(scout,instructions,{messages:chat.messages,markets:live},ConversationReply)).value);
+  const reject=(message:string):never=>{throw Object.assign(Error(message),{statusCode:422});};
+  if(!r.understood||r.unsupported)reject(r.unsupported||'Describe a market and how your crew should trade.');
+  const draft=clampDraft({...r,styles:r.entry.lenses},live);
+  if(draft.notes.some(n=>n.id==='markets_unknown'||n.id==='markets_trimmed')||(r.entry.trigger&&(draft.markets.length!==1||!r.markets.length)))reject('Choose supported markets. A candle trigger needs exactly one market.');
+  const amount=r.startingAmount??Math.min(25,draft.maxAccountValue);
+  if(amount<15||amount>draft.maxAccountValue)reject('Choose at least 15 USDC to start and an account limit at or above that amount.');
+  return {...draft,strategy:r.entry,startingAmount:amount};
+ }
  const reply=DraftReply.parse((await call(scout,DRAFT_SYSTEM,{text,markets:live},DraftReply)).value);
  if(!reply.understood&&!reply.markets.length&&reply.weeklyBudget===null)throw Object.assign(Error('I couldn’t turn that into a crew. Try one of the examples, or set it up yourself.'),{statusCode:422});
  return clampDraft(reply,live);

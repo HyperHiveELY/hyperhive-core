@@ -1,4 +1,7 @@
 import {uiText} from "./i18n/language.js";
+import {CrewOnboarding,type StrategyDraft} from './dashboard/CrewOnboarding.js';
+import type {CrewSetup} from '../../../packages/core/entry-strategy.js';
+import {CrewSetupJourney} from './dashboard/SetupJourney.js';
 import {ModelPicker} from './dashboard/ModelPicker.js';
 import {X as UiClose,ArrowRight as UiArrow} from './ui/ProductIcons.js';
 import {subscribeWalletChanges,lockOwnerWallet,ownerWalletStatus,activeExternalWallet} from './wallet.js';
@@ -60,7 +63,7 @@ export default function App(){
  const returnToFunding=useRef<{id:string;owner:string}|null>(null);
  const [recordId,setRecordId]=useState(()=>new URLSearchParams(location.search).get('crew')??'');
  const [tradeIntent,setTradeIntent]=useState<TradeIntent|null>(readTradeIntent);
- const [chartMarket,setChartMarket]=useState<string|null>(()=>tradeIntent?.market||'HYPE');
+ const [chartMarket,setChartMarket]=useState<string|null>(()=>tradeIntent?.market||new URLSearchParams(location.search).get('market')||'HYPE');
  function openTrade(intent:TradeIntent={}){saveTradeIntent(intent);setTradeIntent(intent);}
  function closeTrade(){saveTradeIntent(null);setTradeIntent(null);}
  const [crewTab,setCrewTab]=useState<'overview'|'account'|'activity'>('overview'),[marketTime,setMarketTime]=useState<number>(),[marketError,setMarketError]=useState('');
@@ -132,7 +135,7 @@ export default function App(){
   setModal('');
  }
  const pendingQuickAmount=useRef<number|null>(null);
- function createBot(preset?:{name:string;markets:string[];budget?:string;cap?:string},startAmount?:number){pendingQuickAmount.current=startAmount??null;if(startAmount)setPlan('crew');setBudget(preset?.budget??starterLimits.budget);setCap(preset?.cap??starterLimits.cap);setName(preset?.name??'My crew');setChosen(preset?.markets??['HYPE']);setAccepted(false);setPassword('');setModal(owner?'create':'owner');}
+ function createBot(preset?:{name:string;markets:string[];budget?:string;cap?:string},startAmount?:number){if(!preset&&startAmount===undefined){setView('new');return;}pendingQuickAmount.current=startAmount??null;if(startAmount)setPlan('crew');setBudget(preset?.budget??starterLimits.budget);setCap(preset?.cap??starterLimits.cap);setName(preset?.name??'My crew');setChosen(preset?.markets??['HYPE']);setAccepted(false);setPassword('');setModal(owner?'create':'owner');}
  function openBot(id:string){setCrewTab('overview');selectedRef.current=id;setSelected(id);setView('crew');}
  function closeDialog(){if(busy)return;returnToFunding.current=null;pendingQuickAmount.current=null;setModal('');setKey('');setPassword('');setBackup(null);setAmount('');}
  async function openAction(action:string,id:string){
@@ -152,7 +155,7 @@ export default function App(){
  async function pollCrew(){const id=selectedRef.current;if(!id)return;try{const d=await api('/crews/'+id);if(selectedRef.current===id)setDetail(d);}catch{}}
  async function run(fn:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await fn();await refresh();}catch(e){setError((e as Error).message.slice(0,300));}finally{setBusy(false);}}
  async function signIn(){const {address,client}=await connect();const {message}=await api('/auth/challenge',{address});const signature=await client.signMessage({message});await api('/auth/verify',{message,signature});setOwner(address);}
- async function createCrew(input:Pick<DialogFields,'name'|'budget'|'cap'|'chosen'|'plan'|'password'>&{startAmount?:number}={name,budget,cap,chosen,plan,password}){
+ async function createCrew(input:Pick<DialogFields,'name'|'budget'|'cap'|'chosen'|'plan'|'password'>&{startAmount?:number;setup?:CrewSetup}={name,budget,cap,chosen,plan,password}){
   const {name:crewName,budget:riskBudget,cap:accountLimit,chosen:marketsToTrade,plan:crewPlan,password:backupPassword,startAmount}=input;
   const {address}=await connect();if(!owner)await signIn();if(owner&&owner.toLowerCase()!==address.toLowerCase())throw Error('Sign in with the wallet that will own this crew');const access=await api('/access');if(!access.eligible){window.dispatchEvent(new Event('hyperhive:access-refresh'));throw Error('Review the current trading acknowledgment.');}Policy.pick({name:true,markets:true,weeklyBudget:true,maxAccountValue:true,plan:true}).parse({name:crewName,markets:marketsToTrade,weeklyBudget:Number(riskBudget),maxAccountValue:Number(accountLimit),plan:crewPlan});
   // The crew key is sealed to the owner wallet before the crew exists, so a declined or inconsistent signature leaves nothing behind.
@@ -164,10 +167,12 @@ export default function App(){
    try{sealed=await sealCrewKey({id:p.crewId,owner:address,account:p.account,issuedAt:p.issuedAt},crewKey,await ownerSigner(address));}
    catch(e){if(!backupPassword||(e as {code?:string}).code!==WALLET_CANNOT_SEAL)throw e;}
    if(backupPassword)await downloadCrewBackup(crewKey,backupPassword);
-   const signature=await wallet.signMessage({message:policyMessage(p)});const r=await api('/crews',{policy:p,signature,...(sealed?{sealed}:{}),...(startAmount?{startAmount}:{})});
+   const signature=await wallet.signMessage({message:policyMessage(p)});const r=await api('/crews',{policy:p,signature,...(sealed?{sealed}:{}),...(startAmount?{startAmount}:{}),...(input.setup?{setup:input.setup}:{})});
    if(backupPassword)rememberBackup(r.id);
    sealCache.current.set(r.id,sealed);
-   setPassword('');setCrewWallet(wallet);setSeal(sealed);selectedRef.current=r.id;setSelected(r.id);setModal('');setView('crew');
+   setPassword('');setCrewWallet(wallet);setSeal(sealed);selectedRef.current=r.id;setSelected(r.id);setModal('');
+   if(input.setup){setChartMarket(p.markets[0]);setDetail(null);setView('trading');history.replaceState(null,'','/dashboard/trading?'+new URLSearchParams({crew:r.id,market:p.markets[0]}));}
+   else setView('crew');
    setNotice(!sealed?'Crew account created with its backup file only, because your wallet cannot unlock it. Keep the file and its password safe.':backupPassword?'Crew account created. Keep the downloaded backup file as a spare; your wallet also unlocks it.':'Crew account created. Your wallet unlocks it on any device.');
    return r.id as string;
   }finally{crewKey.fill(0);}
@@ -219,7 +224,7 @@ export default function App(){
  const launchContext=useRef('');
  launchContext.current=JSON.stringify([view,selected,owner,modal,detail?.crew?.signature,detail?.identity?.agent,cfg?.builder]);
  async function launch(allowApproval:boolean){
-  if(view!=='crew'||!detail?.crew.paused||detail.crew.id!==selected)return;
+  if((view!=='crew'&&view!=='trading')||!detail?.crew.paused||detail.crew.id!==selected)return;
   const reviewed=launchContext.current;
   function assertCurrent(){if(launchContext.current!==reviewed)throw Error('Crew or wallet changed. Review your crew again.');}
   await navigator.locks.request('hyperhive.launch.'+selected,{ifAvailable:true},async lock=>{
@@ -241,12 +246,24 @@ export default function App(){
  const savedOwnerWallet=ownerWalletStatus();
  const ownerNeedsConnection=!!owner&&!activeExternalWallet()&&!savedOwnerWallet.unlocked&&(savedOwnerWallet.saved||!window.ethereum);
  const signerOnline=Boolean(cfg?.services?.some((s:any)=>s.role==='signer'&&s.details?.mode===cfg?.signerMode&&s.details?.liveEnabled&&Date.now()-s.updated_at<90000));
+ async function approveSetup(draft:StrategyDraft,setup:CrewSetup){
+  setBusy(true);setError('');
+  try{
+   await createCrew({name:draft.name,budget:String(draft.weeklyBudget),cap:String(draft.maxAccountValue),chosen:draft.markets,plan:draft.plan,password:'',startAmount:draft.startingAmount,setup});
+   await refresh();
+  }finally{setBusy(false);}
+ }
+ const onboarding=<CrewOnboarding key={owner} api={api} connected={!!owner&&!ownerNeedsConnection} busy={busy||loading||!connected} onWallet={()=>setModal('owner')} onCreate={approveSetup} onStarter={()=>{if(crews.length)createBot({name:'My crew',markets:['HYPE']});else{setStarterMode(true);setView('overview');}}}/>;
+ const [starterMode,setStarterMode]=useState(false);
+ const firstCrew=!starterMode&&(view==='overview'||view==='bots')&&!loading&&(!owner||!!dashboard&&!dashboard.bots.length);
+ const chartSetup=detail?.crew.id===selected&&detail.crew.entry_strategy&&detail.crew.paused?<CrewSetupJourney api={api} cfg={cfg} detail={detail} busy={busy} ownerNeedsConnection={ownerNeedsConnection} unlocked={crewWallet?.address.toLowerCase()===detail.crew.account} sealed={!!seal&&seal.host===location.host} onPoll={pollCrew} onRefresh={()=>run(refresh)} onLaunch={allow=>ownerNeedsConnection?setModal('owner'):run(()=>launch(allow))} onModal={m=>openAction(m,selected)} onNavigate={setView}/>:null;
  return <WorkspaceShell operator={!!cfg?.localSetup} view={view} owner={owner} local={cfg?.signerMode==='local'} connected={connected} busy={busy} modalOpen={!!modal||!!tradeIntent} crews={crews} onNavigate={setView} onWallet={()=>setModal('owner')} onCreate={()=>createBot()} onOpen={openBot} onAction={openAction}>
  {error&&<div role="alert" className="toast error">{uiText(error)}<button aria-label={uiText("Dismiss error")} onClick={()=>setError('')}><UiClose size={18}/></button></div>}{notice&&<div role="status" className="toast">{uiText(notice)}<button aria-label={uiText("Dismiss notification")} onClick={()=>setNotice('')}><UiClose size={18}/></button></div>}
  <section className={'content '+(view==='trading'?'trading-content':'')}>{!connected&&!loading&&<div className="connection-warning" role="status">{uiText("Connection interrupted. Balances may be out of date.")}<button onClick={()=>run(refresh)}>{uiText("Reconnect")}</button></div>}
  {['overview','bots','crew','trading'].includes(view)&&<div className="trade-builder-launch"><button className="primary" disabled={busy||loading} onClick={()=>openTrade(view==='trading'?{crewId:selected,market:chartMarket??''}:readTradeIntent()??{crewId:selected})}>{uiText("+ New trade")}</button></div>}
- {(view==='overview'||view==='bots')&&<Dashboard starter={owner&&dashboard&&!modal?ownerNeedsConnection?<div className="welcome-task"><h2>{uiText('Build your first crew.')}</h2><p>{uiText('Reconnect your wallet to create a crew with your starter settings.')}</p><button className="primary" onClick={()=>setModal('owner')}>{uiText('Connect or unlock wallet')}</button></div>:<QuickStart key={owner} api={api} markets={markets} busy={busy||!connected} onStart={input=>run(()=>quickStart(input))} onCustomize={choice=>createBot(choice?{name:choice.rules.name,markets:choice.rules.markets,budget:String(choice.rules.weeklyBudget),cap:String(choice.rules.maxAccountValue)}:undefined,choice?.amount)}/>:undefined} tour={!!cfg?.walkthrough} inspectDetail={detail} onInspect={setSelected} data={dashboard} owner={owner} loading={loading} live={!!cfg?.liveEnabled} local={cfg?.signerMode==='local'} signerOnline={signerOnline&&connected} busy={busy||!connected} onCreate={createBot} onWallet={()=>setModal('owner')} onOpen={openBot} onControl={(crew,action)=>openAction(action==='pause'?'pause':'start',crew.id)} onNavigate={setView} onSetup={()=>setView('setup')} mode={view} onAction={openAction}/>}
- {view==='trading'&&<TradingDesk initialMarket={chartMarket} onChartMarket={setChartMarket} onRefresh={()=>run(refresh)} markets={markets} data={dashboard} detail={detail} selected={selected} onSelect={setSelected} onAction={openAction} onOpen={openBot} onCreate={()=>createBot()} api={api} busy={busy||!connected} marketTime={marketTime} marketError={marketError}/>}
+ {(view==='new'||firstCrew)&&onboarding}
+ {(!firstCrew&&(view==='overview'||view==='bots'))&&<Dashboard starter={owner&&dashboard&&!modal?ownerNeedsConnection?<div className="welcome-task"><h2>{uiText('Build your first crew.')}</h2><p>{uiText('Reconnect your wallet to create a crew with your starter settings.')}</p><button className="primary" onClick={()=>setModal('owner')}>{uiText('Connect or unlock wallet')}</button></div>:<QuickStart key={owner} api={api} markets={markets} busy={busy||!connected} onStart={input=>run(()=>quickStart(input))} onCustomize={choice=>createBot(choice?{name:choice.rules.name,markets:choice.rules.markets,budget:String(choice.rules.weeklyBudget),cap:String(choice.rules.maxAccountValue)}:undefined,choice?.amount)}/>:undefined} tour={!!cfg?.walkthrough} inspectDetail={detail} onInspect={setSelected} data={dashboard} owner={owner} loading={loading} live={!!cfg?.liveEnabled} local={cfg?.signerMode==='local'} signerOnline={signerOnline&&connected} busy={busy||!connected} onCreate={createBot} onWallet={()=>setModal('owner')} onOpen={openBot} onControl={(crew,action)=>openAction(action==='pause'?'pause':'start',crew.id)} onNavigate={setView} onSetup={()=>setView('setup')} mode={view} onAction={openAction}/>}
+ {view==='trading'&&<TradingDesk setup={chartSetup} initialMarket={chartMarket} onChartMarket={setChartMarket} onRefresh={()=>run(refresh)} markets={markets} data={dashboard} detail={detail} selected={selected} onSelect={setSelected} onAction={openAction} onOpen={openBot} onCreate={()=>createBot()} api={api} busy={busy||!connected} marketTime={marketTime} marketError={marketError}/>}
  {view==='exits'&&<AutoExits key={owner} owner={owner} coins={exitCoins} api={api} onWallet={()=>setModal('owner')} onBusy={setBusy} onActivity={()=>refresh().catch(e=>setError(e.message))} onRescue={coins=>{setRescueCoins(coins);setView('rescue');}}/>}
  {view==='rescue'&&<Rescue key={owner} owner={owner} coins={rescueCoins} api={api} onWallet={()=>setModal('owner')} onBusy={setBusy} onExits={coin=>{setExitCoins(coin);setView('exits');}}/>}
  {view==='watch'&&<LiquidationWatch key={owner} owner={owner} api={api} onWallet={()=>setModal('owner')} onBusy={setBusy}/>}
@@ -270,7 +287,7 @@ export default function App(){
  <footer><span>HyperHive</span><div><a href="/risks">{uiText("Risk & limits")}</a><a href="/privacy">{uiText("Privacy")}</a><a href="/docs">{uiText("Documentation")}</a></div></footer></section>
  {tradeIntent&&!modal&&!loading&&<TradeBuilder key={owner} api={api} owner={owner} crews={crews} selected={selected} intent={tradeIntent} onClose={closeTrade} onWallet={intent=>{openTrade(intent);setModal('owner');}} onCreate={intent=>{openTrade(intent);createBot(intent.market?{name:'My crew',markets:[intent.market]}:undefined);}} onSetup={intent=>{saveTradeIntent(intent);setTradeIntent(null);openBot(intent.crewId||selected);}} onCrew={openBot}/>}
  {modal&&<div className="modal-backdrop" onClick={closeDialog}><section className={'modal '+(['create','renew'].includes(modal)?'crew-form':'')} data-kind={modal} role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={e=>e.stopPropagation()}><button disabled={busy} className="modal-close" aria-label={uiText("Close dialog")} onClick={closeDialog}><UiClose size={18}/></button>
- {modal==='owner'?<OwnerWallet onBusyChange={setBusy} onReady={async()=>{await signIn();await refresh();const resume=returnToFunding.current;returnToFunding.current=null;if(resume){const {address}=await connect();if(address.toLowerCase()===resume.owner.toLowerCase()){selectedRef.current=resume.id;setSelected(resume.id);setModal('fund');}else setModal('');}else if(tradeIntent||['exits','rescue','watch','crew','overview','bots'].includes(view))setModal('');setNotice('Wallet connected.');}} onLocked={async()=>{refreshGeneration.current++;setCrewWallet(null);await api('/auth/logout',{});setOwner('');setDetail(null);setSelected('');setCrews([]);setDashboard(null);}}/>:
+ {modal==='owner'?<OwnerWallet onBusyChange={setBusy} onReady={async()=>{await signIn();await refresh();const resume=returnToFunding.current;returnToFunding.current=null;if(resume){const {address}=await connect();if(address.toLowerCase()===resume.owner.toLowerCase()){selectedRef.current=resume.id;setSelected(resume.id);setModal('fund');}else setModal('');}else if(tradeIntent||['new','trading','exits','rescue','watch','crew','overview','bots'].includes(view))setModal('');setNotice('Wallet connected.');}} onLocked={async()=>{refreshGeneration.current++;setCrewWallet(null);await api('/auth/logout',{});setOwner('');setDetail(null);setSelected('');setCrews([]);setDashboard(null);}}/>:
  <CrewDialogContent key={modal+selected} startOnForm={pendingQuickAmount.current!==null} api={api} onRefresh={()=>run(refresh)} onOwnerWallet={()=>{returnToFunding.current={id:selected,owner};setModal('owner');}} onCancel={closeDialog} kind={modal} fields={{name,budget,cap,chosen,plan,password,amount,key,accepted,backup}} change={changeDialogField} detail={detail} cfg={cfg} markets={markets} owner={owner} busy={busy} error={error} unlocked={!!crewWallet&&crewWallet.address.toLowerCase()===detail?.crew.account} onSubmit={()=>run(submitDialog)} onUnlock={()=>run(unlockCrew)} walletUnlock={{seal,offer:sealOffer,onUnlock:()=>run(()=>unlockWithWallet()),onUnlockHere:()=>run(()=>unlockWithWallet(false)),onEnable:()=>run(enableWalletUnlock),onRetry:()=>run(async()=>{sealCache.current.delete(selected);setSeal(await sealOf(selected));})}} onDirectClose={()=>run(async()=>{await emergencyClose(await crewKey(),selected);setModal('');setNotice('Agent revoked and account confirmed flat on Hyperliquid.');})}/>}
  {modal!=='owner'&&busy&&<p role="status">{uiText("Waiting for wallet or network…")}</p>}{modal!=='owner'&&error&&<p className="negative" role="alert">{uiText(error)}</p>}
  </section></div>}
