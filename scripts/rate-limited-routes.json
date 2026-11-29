@@ -1,5 +1,10 @@
 [
   {
+    "source": "apps/api/crew-unlock.ts",
+    "method": "PUT",
+    "url": "/api/crews/:id/key-seal"
+  },
+  {
     "source": "apps/api/hive-lock.ts",
     "method": "GET",
     "url": "/api/hive-lock"

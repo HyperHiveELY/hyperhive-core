@@ -11,7 +11,7 @@ it('does not let landing-page asset traffic exhaust the API quota or health prob
   for(let i=0;i<130;i++)await app.inject({url:'/api/not-found'});
   // Exercise every reviewed CodeQL location after the global request budget is exhausted.
   for (const route of routes) {
-    const method = route.method as 'GET' | 'POST';
+    const method = route.method as 'GET' | 'POST' | 'PUT';
     expect(app.hasRoute({method,url:route.url}), route.url).toBe(true);
     const response = await app.inject({method,url:route.url.replace(':id','probe'),headers:{origin:config.PUBLIC_ORIGIN}});
     expect(response.statusCode, route.url).toBe(429);

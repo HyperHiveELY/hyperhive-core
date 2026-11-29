@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 ROUTES = {(entry["source"], entry["method"], entry["url"])
           for entry in json.loads((ROOT / "scripts/rate-limited-routes.json").read_text())}
-ROUTE = re.compile(r"\s*app\.(get|post)(?:<[^\n]*?>)?\('(/api/[^']+)'")
+ROUTE = re.compile(r"\s*app\.(get|post|put)(?:<[^\n]*?>)?\('(/api/[^']+)'")
 
 def guarded_route(path, line):
     if path not in {entry[0] for entry in ROUTES} or not isinstance(line, int) or line < 1:
