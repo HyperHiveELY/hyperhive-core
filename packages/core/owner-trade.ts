@@ -5,6 +5,8 @@ import {Card,Signature,canonicalize,type Crew,hash} from './domain.js';
 
 export const OwnerTrade=z.strictObject({card:Card.extend({minimumBuy:MinimumBuy.optional(),why:Card.shape.why.default('Placed by you')}),signature:Signature,nonce:z.string().uuid(),issuedAt:z.number().int().positive()});
 export type OwnerTrade=z.infer<typeof OwnerTrade>;
+export const resumeAutomaticEntriesMessage=(crew:Crew,heldAt:number,issuedAt:number)=>
+ `HyperHive resume automatic entries v1\n${canonicalize({crewId:crew.id,policyHash:hash(crew.policy),heldAt,issuedAt,network:'mainnet'})}`;
 export type TradeMode='paper'|'live';
 /** Use the same canonical wallet message format as owner Start and Pause controls. */
 export const ownerTradeMessage=(crewId:string,policyHash:Hex,mode:TradeMode,request:Omit<OwnerTrade,'signature'>)=>`HyperHive trade v1\n${canonicalize({crewId,policyHash,mode,network:'mainnet',card:request.card,nonce:request.nonce,issuedAt:request.issuedAt})}`;

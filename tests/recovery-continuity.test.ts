@@ -1,5 +1,5 @@
 import {it, expect} from 'vitest';
-import {uninterruptedEntry} from '../packages/core/position-recovery.js';
+import {rejectedBracketExit,uninterruptedEntry} from '../packages/core/position-recovery.js';
 it('proves partial fills from flat and rejects later independent positions of identical size',()=>{
  const first={coin:'BTC',oid:10,tid:1,side:'B',sz:'0.3',startPosition:'0',time:1234};
  const second={...first,tid:2,sz:'0.2',startPosition:'0.3'};
@@ -38,4 +38,33 @@ it('rejects unbounded quantities and distinguishes a surviving short from an unr
  for(const current of [NaN,Infinity,-Infinity,0])expect(uninterruptedEntry([short],'ETH',2,false,current,3)).toBe(false);
  expect(uninterruptedEntry([short,{...reduction,sz:'3'}],'ETH',2,false,0,3,true)).toBe(false);
  expect(uninterruptedEntry([short,{...reduction,sz:'4'}],'ETH',2,false,1,3,true)).toBe(false);
+});
+
+it.each([['TP','tp','Take Profit Market',2],['SL','sl','Stop Market',3]] as const)('requires positive evidence for the attached %s of a wholly rejected IOC', (kind,tpsl,orderType,seq)=>{
+ const base={crewId:'crew',account:'account',policyHash:'policy',cardHash:'card'};
+ const order={market:'HYPE',grouping:'normalTpsl',s:'0.16',p:'62.552'};
+ const parent={cloid:'parent',body:{...base,kind:'ENTRY',seq:1,order:{...order,b:true,r:false,t:{limit:{tif:'Ioc'}}}}};
+ const child={cloid:'child',body:{...base,kind,seq,order:{...order,p:'60',b:false,r:true,t:{trigger:{tpsl,isMarket:true,triggerPx:'61'}}}}};
+ const exit={coin:'HYPE',side:'A',limitPx:'60',isTrigger:true,reduceOnly:true,isPositionTpsl:false,triggerPx:'61',orderType,origSz:'0.16',cloid:'child'};
+ const entry={coin:'HYPE',side:'B',tif:'Ioc',limitPx:'62.552',origSz:'0.16',sz:'0.16',isTrigger:false,reduceOnly:false,oid:123,cloid:'parent',children:[exit]};
+ const check=(changes={},status='iocCancelRejected')=>rejectedBracketExit(parent as any,child as any,{status:'order',order:{status,order:{...entry,...changes},statusTimestamp:1234}} as any);
+ expect(check()).toEqual({recovered:true,status:'neverActivated',childCloid:'child',parentCloid:'parent',parentOid:123,parentStatus:'iocCancelRejected',originalSize:'0.16',remainingSize:'0.16',statusTimestamp:1234});
+ const receipt={status:'order',order:{status:'iocCancelRejected',order:entry,statusTimestamp:1234}};
+ const altered=(p:unknown,c:unknown)=>rejectedBracketExit(p as any,c as any,receipt as any);
+ for(const change of [{kind:'EXIT'},{seq:6},{crewId:'other'},{policyHash:'other'},{cardHash:'other'},{account:'other'}])
+  expect(altered({...parent,body:{...parent.body,...change}},child)).toBeUndefined();
+ for(const change of [{kind:'BRACKET'},{seq:5}])
+  expect(altered(parent,{...child,body:{...child.body,...change}})).toBeUndefined();
+ for(const change of [{market:'ETH'},{grouping:'na'},{r:true},{b:false},{p:'70'},{s:'0.17'},{t:{limit:{tif:'Gtc'}}},{t:{}}])
+  expect(altered({...parent,body:{...parent.body,order:{...parent.body.order,...change}}},child)).toBeUndefined();
+ for(const change of [{market:'ETH'},{grouping:'na'},{r:false},{b:true},{p:'70'},{s:'0.17'},{t:{}},
+  {t:{trigger:{tpsl,isMarket:false,triggerPx:'61'}}},{t:{trigger:{tpsl:'wrong',isMarket:true,triggerPx:'61'}}}])
+  expect(altered(parent,{...child,body:{...child.body,order:{...child.body.order,...change}}})).toBeUndefined();
+ for(const change of [{coin:'ETH'},{side:'A'},{tif:'Alo'},{limitPx:'62.6'},{isTrigger:true},{reduceOnly:true},{sz:'0.15',origSz:'0.15'}])
+  expect(check(change)).toBeUndefined();
+ for(const change of [{coin:'ETH'},{side:'B'},{isTrigger:false},{reduceOnly:false},{isPositionTpsl:true},{orderType:'Limit'},{origSz:'0.15'},{limitPx:'60.2'}])
+  expect(check({children:[{...exit,...change}]})).toBeUndefined();
+ for(const status of ['open','filled','canceled','marginCanceled'])expect(check({},status)).toBeUndefined();
+ for(const change of [{sz:'0.01'},{origSz:'0'},{cloid:'other'},{children:[]},{children:[exit,exit]},{children:[{...exit,cloid:'other'}]},{children:[{...exit,triggerPx:'62'}]}])expect(check(change)).toBeUndefined();
+ expect(rejectedBracketExit(parent as any,child as any,{status:'unknownOid'})).toBeUndefined();
 });

@@ -8,7 +8,7 @@ import {config} from '../packages/core/config.js';
 import {createServer} from '../apps/api/server.js';
 import {crew,wallet,market} from './fixtures.js';
 import {Card,hash,controlMessage,policyMessage,weekStart,ZERO,type Crew,type PositionState} from '../packages/core/domain.js';
-import {ownerTradeMessage,type OwnerTrade} from '../packages/core/owner-trade.js';
+import {ownerTradeMessage,resumeAutomaticEntriesMessage,type OwnerTrade} from '../packages/core/owner-trade.js';
 import {verifyCard} from '../packages/core/card-signing.js';
 import {sizeTrade} from '../packages/core/risk.js';
 import * as venue from '../packages/core/venue.js';
@@ -148,6 +148,33 @@ it('keeps the minimum path closed without matching services, crew or signed quan
  config.MINIMUM_HYPE_CREW_ID=crypto.randomUUID();
  expect((await post(valid)).statusCode).toBe(400);expect((await db.query('SELECT * FROM cards')).rows).toHaveLength(0);
 });
+it('requires a cap-aware signer and binds the collateral ceiling to the owner signature',async()=>{
+ await enableMinimumOrder();
+ const path='/preview?market=HYPE&side=long&maxCollateralUSDC=5';
+ expect((await get(path)).json().ok).toBe(false);
+ await heartbeat(db,'signer',{liveEnabled:true,mode:'phala',measurement:ZERO,minimumHypeBuy:1,cappedMinimumBuy:true});
+ vi.mocked(venue.snapshot).mockImplementation(async()=>({...quote(),market:'HYPE',mark:62.5,venueMark:62.5,rv:.1,atr:.6,szDecimals:2}));
+ const preview=(await get(path)).json();
+ expect(preview).toMatchObject({ok:true,minimumBuy:{quantity:'0.16',maxPrice:'62.5',maxCollateralUSDC:'5'}});
+ const request=await signed({card:{...card,market:'HYPE',invalidationPx:61,minimumBuy:preview.minimumBuy}});
+ expect((await post({...request,card:{...request.card,minimumBuy:{...preview.minimumBuy,maxCollateralUSDC:'6'}}})).statusCode).toBe(400);
+ expect((await post(request)).statusCode).toBe(200);
+});
+it('holds automatic entries through admission until a fresh explicit owner resume',async()=>{
+ await enableMinimumOrder();
+ const signer=new Signer(db),heldAt=Date.now()-1000;
+ await db.query('UPDATE crews SET automatic_entries_held_at=$2 WHERE id=$1',[c.id,heldAt]);
+ expect(await signer['admission'](db,c)).toBe(false);
+ expect(await signer['admission'](db,c,true)).toBe(true);
+ const issuedAt=Date.now(),message=resumeAutomaticEntriesMessage(c,heldAt,issuedAt);
+ const resume=(signature:string)=>app.inject({method:'POST',url:'/api/crews/'+c.id+'/resume-automatic-entries',cookies,headers,payload:{heldAt,issuedAt,signature}});
+ expect((await resume(await other.signMessage({message}))).statusCode).toBe(400);
+ expect(await signer['admission'](db,c)).toBe(false);
+ const signature=await wallet.signMessage({message});
+ expect((await resume(signature)).statusCode).toBe(200);
+ expect((await resume(signature)).statusCode).toBe(400);
+ expect(await signer['admission'](db,c)).toBe(true);
+});
 it('refuses an altered pending request and never attests an expired owner signature',async()=>{
  await enableMinimumOrder();
  const trade={...card,market:'HYPE',invalidationPx:61,minimumBuy:{quantity:'0.16',maxPrice:'62.5'}};
@@ -169,6 +196,11 @@ it('rounds up to the minimum lot and refuses a larger quantity, a higher limit o
  const buy=minimumHypeBuy('62.49',m);expect(buy.quantity).toBe('0.17');
  const sizing={size:1,leverage:1,risk:.3,notional:62.49,distance:.2,stop:61,tp:64};
  expect(boundHypeBuy(sizing,m,buy).size).toBe(.17);
+ const capped={...buy,maxCollateralUSDC:'5'},live={...m,venueMark:m.mark};
+ expect(()=>boundHypeBuy({...sizing,leverage:2},live,capped)).toThrow(/collateral cap/);
+ expect(boundHypeBuy({...sizing,leverage:3},live,capped).size).toBe(.17);
+ expect(()=>boundHypeBuy({...sizing,leverage:3},{...live,venueMark:91},capped)).toThrow(/collateral cap/);
+ expect(()=>boundHypeBuy({...sizing,leverage:3},m,capped)).toThrow(/margin data/);
  expect(()=>boundHypeBuy(sizing,m,{...buy,quantity:'0.18'})).toThrow(/minimum/);
  expect(()=>boundHypeBuy(sizing,{...m,mark:60},buy)).toThrow(/limits/);
  expect(()=>boundHypeBuy({...sizing,size:.16},m,buy)).toThrow(/limits/);

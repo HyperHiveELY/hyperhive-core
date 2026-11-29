@@ -5,23 +5,23 @@ import {verifyMessage,type Hex} from 'viem';
 import {Database,event,type Sql} from '../../packages/core/db.js';
 import {config} from '../../packages/core/config.js';
 import {Card,Policy,hash,verifyPolicy,controlMessage,weekStart,type Crew,type Snapshot,type PositionState} from '../../packages/core/domain.js';
-import {OwnerTrade,verifyOwnerTrade,tradeReason,type TradeMode} from '../../packages/core/owner-trade.js';
+import {OwnerTrade,resumeAutomaticEntriesMessage,verifyOwnerTrade,tradeReason,type TradeMode} from '../../packages/core/owner-trade.js';
 import {signCard,verifyCard} from '../../packages/core/card-signing.js';
 import {sizeTrade} from '../../packages/core/risk.js';
 import {snapshot,markets,accountState,info,allFills,fundingPaid} from '../../packages/core/venue.js';
 import {readPaper,totals,PAPER_FEE,PAPER_SLIPPAGE,type PaperAccount} from '../../packages/paper/account.js';
 import {requireAccess} from '../../packages/core/access.js';
 
-import {boundHypeBuy,minimumHypeBuy} from '../../packages/core/minimum-buy.js';
+import {MinimumBuy,boundHypeBuy,minimumHypeBuy} from '../../packages/core/minimum-buy.js';
 import {serviceHealthy} from '../../packages/core/runtime-health.js';
 
-async function requireMinimumOrderServices(db:Sql,crew:Crew){
+async function requireMinimumOrderServices(db:Sql,crew:Crew,capped=false){
  const services=(await db.query<{role:string;updated_at:number;details:any}>('SELECT role,updated_at,details FROM heartbeats')).rows.filter(s=>serviceHealthy(s));
  const worker=services.find(s=>s.role==='worker')?.details?.minimumOrderAuthority;
  const signer=services.find(s=>s.role==='signer')?.details;
  if(config.ROOT_CONTRACT&&requiresJournalCheckpoint(crew.id,config.ROOT_CONTRACT)&&signer?.checkpointRecovered!==true)
   throw Object.assign(Error('The signer is verifying this crew’s historical journal'),{statusCode:503,code:'JOURNAL_RECOVERY_PENDING'});
- if(!worker||worker.scope!==hash(crew.id)||!config.CARD_SIGNER_ADDRESS||worker.address!==config.CARD_SIGNER_ADDRESS.toLowerCase()||
+ if((capped&&signer?.cappedMinimumBuy!==true)||!worker||worker.scope!==hash(crew.id)||!config.CARD_SIGNER_ADDRESS||worker.address!==config.CARD_SIGNER_ADDRESS.toLowerCase()||
     !config.MEASUREMENT_HASH||signer?.minimumHypeBuy!==1||signer?.measurement!==config.MEASUREMENT_HASH)
   throw Object.assign(Error('Minimum HYPE orders are waiting for the approved worker and signer'),{statusCode:503,code:'MINIMUM_ORDER_SERVICES_UNAVAILABLE'});
 }
@@ -35,8 +35,8 @@ async function active(db:Sql,c:Crew,paper:PaperAccount|null){
  const command=(await db.query<{action:string;nonce:string;issued_at:number;signature:Hex}>('SELECT action,nonce,issued_at,signature FROM controls WHERE crew_id=$1 AND policy_hash=$2 ORDER BY created_at DESC,nonce DESC LIMIT 1',[c.id,hash(c.policy)])).rows[0];
  if(command?.action!=='resume'||!await verifyMessage({address:c.owner,message:controlMessage(c.id,'resume',command.nonce,hash(c.policy),command.issued_at),signature:command.signature}))throw Error('Start this crew before placing a trade');
 }
-async function pending(db:Sql,id:string){
- if((await db.query("SELECT id FROM cards WHERE crew_id=$1 AND (status IN ('READY','SENDING','PENDING') OR (status='AWAITING_ATTESTATION' AND (body->'authorization'->>'issuedAt')::double precision>$2)) LIMIT 1",[id,Date.now()-300000])).rows.length)throw conflict('Wait for the current trade to finish');
+async function pending(db:Sql,crew:Crew){
+ if((await db.query("SELECT id FROM cards WHERE crew_id=$1 AND (NOT $3::boolean OR status='SENDING' OR body->>'source'='owner') AND (status IN ('READY','SENDING','PENDING') OR (status='AWAITING_ATTESTATION' AND (body->'authorization'->>'issuedAt')::double precision>$2)) LIMIT 1",[crew.id,Date.now()-300000,Boolean(crew.automatic_entries_held_at)])).rows.length)throw conflict('Wait for the current trade to finish');
 }
 function fresh(card:Card,m:Snapshot){
  if(m.market!==card.market||!Number.isFinite(m.mark)||m.mark<=0||!Number.isFinite(m.atr)||m.atr<=0||!Number.isFinite(m.timestamp)||Date.now()-m.timestamp>10000||m.timestamp>Date.now()+1000)throw Error('Market data is stale');
@@ -79,8 +79,22 @@ export async function previewTrade(db:Sql,c:Crew,card:Card,m:Snapshot,paper:Pape
 /** Register session-owned trade admission, sizing and status reads under the global API rate limit. */
 export function registerTrades(app:FastifyInstance,db:Database,owned:(req:FastifyRequest,id:string)=>Promise<Crew>){
  const costs=previewCosts();
+ app.post<{Params:{id:string}}>('/api/crews/:id/resume-automatic-entries',async req=>{
+  const crew=await owned(req,req.params.id);
+  const {heldAt,issuedAt,signature}=z.strictObject({heldAt:z.number().int().positive(),issuedAt:z.number().int().positive(),signature:OwnerTrade.shape.signature}).parse(req.body);
+  if(crew.automatic_entries_held_at!==heldAt||issuedAt<heldAt||issuedAt>Date.now()+30000||Date.now()-issuedAt>300000||
+     !await verifyMessage({address:crew.owner,message:resumeAutomaticEntriesMessage(crew,heldAt,issuedAt),signature:signature as Hex}))
+   throw Error('Automatic entry resume signature invalid or expired');
+  return db.transaction(async tx=>{
+   const changed=await tx.query('UPDATE crews SET automatic_entries_held_at=NULL WHERE id=$1 AND automatic_entries_held_at=$2 AND policy=$3::jsonb RETURNING id',[crew.id,heldAt,JSON.stringify(crew.policy)]);
+   if(!changed.rows.length)throw conflict('Crew settings changed. Refresh the trade');
+   // Ideas from before or during the hold must never execute on resume.
+   await tx.query("UPDATE cards SET status='EXPIRED',reason='Automatic entries were on hold',updated_at=$2 WHERE crew_id=$1 AND status IN ('PENDING','READY') AND body->>'source' IS DISTINCT FROM 'owner'",[crew.id,Date.now()]);
+   await event(tx,crew.id,'automatic_entries_resumed','Owner resumed automatic entries');return {resumed:true};
+  });
+ });
  app.get<{Params:{id:string}}>('/api/crews/:id/trades/preview',async req=>{
-  const c=await owned(req,req.params.id),q=z.strictObject({market:Policy.shape.markets.element,side:Card.shape.side,stop:z.coerce.number().positive().optional()}).parse(req.query),paper=await readPaper(db,c.id),mode:TradeMode=paper?'paper':'live';
+  const c=await owned(req,req.params.id),q=z.strictObject({market:Policy.shape.markets.element,side:Card.shape.side,stop:z.coerce.number().positive().optional(),maxCollateralUSDC:MinimumBuy.shape.maxCollateralUSDC}).parse(req.query),paper=await readPaper(db,c.id),mode:TradeMode=paper?'paper':'live';
   if(!c.policy.markets.includes(q.market))throw Error('Choose a market in this crew’s policy');
   const m=await snapshot(q.market),suggestedStop=m.mark+(q.side==='long'?-1:1)*1.2*m.atr;
   const card=Card.parse({market:q.market,side:q.side,invalidationPx:q.stop??suggestedStop,horizonH:24,why:'Placed by you'});
@@ -88,16 +102,17 @@ export function registerTrades(app:FastifyInstance,db:Database,owned:(req:Fastif
   try{
    await active(db,c,paper);
    const minimum=!paper&&c.id===config.MINIMUM_HYPE_CREW_ID&&q.market==='HYPE'&&q.side==='long';
-   if(minimum)await requireMinimumOrderServices(db,c);
+   if(q.maxCollateralUSDC&&!minimum)throw Error('A collateral-capped ticket requires this crew’s minimum HYPE buy');
+   if(minimum)await requireMinimumOrderServices(db,c,Boolean(q.maxCollateralUSDC));
    else if(!paper&&(config.CARD_SIGNER_ADDRESS||config.SIGNER_MODE==='phala')&&(!config.CARD_SIGNER_ADDRESS||!config.CARD_SIGNING_KEY))throw Error('Trade signing is not configured on this server');
-   await pending(db,c.id);
+   await pending(db,c);
    if(!(await markets()).some(m=>m.name===q.market))throw Error('This market is currently unavailable');
    const sizing=await previewTrade(db,c,card,m,paper,costs);
    if(!minimum)return {...context,ok:true,sizing};
    const book=await info.l2Book({coin:'HYPE'});
    const ask=book?.levels[1][0];
    if(!book||!ask||Date.now()-book.time>10000||book.time>Date.now()+1000)throw Error('HYPE sell quote is unavailable or stale');
-   const minimumBuy=minimumHypeBuy(ask.px,m);
+   const minimumBuy={...minimumHypeBuy(ask.px,m),...(q.maxCollateralUSDC?{maxCollateralUSDC:q.maxCollateralUSDC}:{})};
    if(Number(ask.sz)<Number(minimumBuy.quantity))throw Error('Waiting for enough HYPE at the best ask');
    return {...context,ok:true,minimumBuy,sizing:boundHypeBuy(sizing,m,minimumBuy)};
   }
@@ -114,8 +129,8 @@ export function registerTrades(app:FastifyInstance,db:Database,owned:(req:Fastif
    const {minimumBuy}=request.card;
    const scoped=!paper&&current.id===config.MINIMUM_HYPE_CREW_ID&&request.card.market==='HYPE'&&request.card.side==='long';
    if(scoped!==Boolean(minimumBuy))throw Error('Refresh the minimum HYPE order preview');
-   if(minimumBuy)await requireMinimumOrderServices(tx,current);
-   await active(tx,current,paper);await pending(tx,c.id);
+   if(minimumBuy)await requireMinimumOrderServices(tx,current,Boolean(minimumBuy.maxCollateralUSDC));
+   await active(tx,current,paper);await pending(tx,current);
    if(!current.policy.markets.includes(request.card.market))throw Error('Choose a market in this crew’s policy');
    if(!(await markets()).some(m=>m.name===request.card.market))throw Error('This market is currently unavailable');
    const m=await snapshot(request.card.market);const sizing=await previewTrade(tx,current,request.card,m,paper);if(minimumBuy)boundHypeBuy(sizing,m,minimumBuy);fresh(request.card,m);

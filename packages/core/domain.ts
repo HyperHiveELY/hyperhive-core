@@ -28,8 +28,8 @@ export const Card = z.strictObject({market:z.string().min(1).max(15),side:z.enum
 export type Card = z.infer<typeof Card>;
 export const Decision = z.strictObject({verdict:z.enum(['PASS','KILL']),reasons:z.array(z.string().max(200)).max(3)});
 export const ZERO = `0x${'0'.repeat(64)}` as Hex;
-export interface Crew {entry_strategy?:import("./entry-strategy.js").EntryStrategy|null;id:string; owner:Hex; account:Hex; policy:Policy; signature:string; paused:boolean; created_at:number; paid_until:number; broken_since:number|null}
-export interface Snapshot {market:string;asset:number;mark:number;atr:number;rv:number;oiUsd:number;funding:number;szDecimals:number;maxLeverage:number;timestamp:number;closes:number[]}
+export interface Crew {automatic_entries_held_at?:number|null;entry_strategy?:import("./entry-strategy.js").EntryStrategy|null;id:string; owner:Hex; account:Hex; policy:Policy; signature:string; paused:boolean; created_at:number; paid_until:number; broken_since:number|null}
+export interface Snapshot {market:string;asset:number;mark:number;venueMark?:number;atr:number;rv:number;oiUsd:number;funding:number;szDecimals:number;maxLeverage:number;timestamp:number;closes:number[]}
 export interface PositionState {market:string;side:'long'|'short';entry:number;size:number;stop:number;tp:number;extreme:number;openedAt:number;horizonH:number;entryDigest:Hex;lastModify:number;fundingStart:number;fundingPaid:number;risk:number}
 /** Compute the UTC week boundary used to aggregate weekly risk and venue activity. */
 export function weekStart(now=Date.now()) {const d=new Date(now); d.setUTCHours(0,0,0,0); d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)); return d.getTime();}

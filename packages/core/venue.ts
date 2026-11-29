@@ -24,7 +24,7 @@ async function loadSnapshot(market:string):Promise<Snapshot>{
   // Falling out of the entry universe must never disable exits for an existing position.
   const all=await universe();const m=all.find(x=>x.name===market);if(!m)throw Error('Market unavailable');
   const [history,mids]=await Promise.all([marketHistory(market),info.allMids()]);
-  return {market,asset:m.asset,mark:Number(mids[market]),...history,oiUsd:Number(m.openInterest)*Number(m.markPx),funding:Number(m.funding),szDecimals:m.szDecimals,maxLeverage:m.maxLeverage,timestamp:Date.now()};
+  return {market,asset:m.asset,mark:Number(mids[market]),venueMark:Number(m.markPx),...history,oiUsd:Number(m.openInterest)*Number(m.markPx),funding:Number(m.funding),szDecimals:m.szDecimals,maxLeverage:m.maxLeverage,timestamp:Date.now()};
 }
 
 type History=Pick<Snapshot,'closes'|'atr'|'rv'>;

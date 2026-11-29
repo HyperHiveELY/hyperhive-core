@@ -38,6 +38,7 @@ try{while(!stop){
     if(crew.id===config.MINIMUM_HYPE_CREW_ID){
       try{await attestMinimumOrder(db,crew);}catch(e){await event(db,crew.id,'owner_trade_error',(e as Error).message);}
     }
+    if(crew.automatic_entries_held_at)continue;
     if(!await meteringReady(db)||!await aiCreditAccess(db,crew.owner))continue;
     if((await db.query('SELECT crew_id FROM paper_accounts WHERE crew_id=$1',[crew.id])).rows.length)continue;
     const lenses=crew.policy.plan==='pro'?['trend','crowding','levels','reversion','volbreak']:['trend','crowding','levels'];

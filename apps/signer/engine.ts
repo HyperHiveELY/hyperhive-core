@@ -3,7 +3,7 @@ import {recordCardStatus,decisionHour,type CardRoot} from '../../packages/core/d
 import {cardRootsAbi} from '../../packages/core/contract-abis.js';
 import {boundHypeBuy} from '../../packages/core/minimum-buy.js';
 import {OwnerTrade,verifyOwnerTrade} from '../../packages/core/owner-trade.js';
-import {uninterruptedEntry} from '../../packages/core/position-recovery.js';
+import {rejectedBracketExit,uninterruptedEntry} from '../../packages/core/position-recovery.js';
 import {approvedPoster,rosterAbi} from '../../packages/core/crew-registry.js';
 import type {Sql} from '../../packages/core/db.js';
 import {CONTRACT_CHAIN_ID,contractChain} from '../../packages/core/chain.js';
@@ -121,7 +121,7 @@ export class Signer {
     await this.db.query('INSERT INTO slips(digest,crew_id,seq,previous,body,signature,signer,cloid,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',[slip.digest,crew.id,slip.body.seq,slip.body.previous,JSON.stringify(slip.body),slip.signature,slip.signer.toLowerCase(),slip.cloid,now]);return slip;
   }
   private async acknowledge(slip:SignedSlip,response:unknown){const signature=await this.slipKey.signMessage({message:ackMessage(slip.digest,response)});await this.db.query('UPDATE slips SET ack=$2 WHERE digest=$1',[slip.digest,JSON.stringify({response,signature})]);}
-  private async send(crew:Crew,kind:string,orders:Order[],grouping:'na'|'normalTpsl'|'positionTpsl',cardHash:Hex=ZERO,evidence:Record<string,unknown>={}){
+  private async send(crew:Crew,kind:string,orders:Order[],grouping:'na'|'normalTpsl'|'positionTpsl',cardHash:Hex=ZERO,evidence:Record<string,unknown>={},ownerAuthorized=false){
     // Closing/protective orders must not depend on a fee approval or benefit RPC.
     const chargeBuilder=Boolean(config.BUILDER_ADDRESS)&&orders.some(o=>!o.r);
     const startedAt=Date.now();const slips:SignedSlip[]=[],builderFee=chargeBuilder?await builderFeeFor(crew.owner):0;
@@ -136,7 +136,7 @@ export class Signer {
     try{
       if(kind==='ENTRY'){
         response=await this.db.transaction(async tx=>{
-          if(!await this.admission(tx,crew))return null;
+          if(!await this.admission(tx,crew,ownerAuthorized))return null;
           if(!this.local)await approvedPoster(config.ELYSIUM_RPC,this.rootContract,this.slipKey.address,this.measurement);
           // The API takes this same row lock before acknowledging a control.
           return transmit();
@@ -174,7 +174,15 @@ export class Signer {
       if('a' in order&&'s' in order){
         const state=await info.orderStatus({user:crew.account,oid:slip.cloid});
         if(state.status==='order')await this.acknowledge(slip,{recovered:true,oid:state.order.order.oid,status:state.order.status});
-        // Never infer rejection from unknownOid: an uncertain action remains blocked.
+        else if(state.status==='unknownOid' && (slip.body.kind==='TP'||slip.body.kind==='SL') && order.grouping==='normalTpsl'){
+          // Verify the parent on the same venue account. A child lookup alone cannot prove its disposition.
+          const parent=rows.find(s=>s.body.kind==='ENTRY'&&s.body.cardHash===slip.body.cardHash&&s.body.seq===slip.body.seq-(slip.body.kind==='TP'?1:2));
+          if(parent){
+            const receipt=await info.orderStatus({user:crew.account,oid:parent.cloid});
+            const evidence=rejectedBracketExit(parent,slip,receipt);
+            if(evidence)await this.acknowledge(slip,evidence);
+          }
+        }
       }else if(slip.body.kind==='CANCEL'&&Array.isArray(order.cancels)&&order.cancels.length){
         const results=[];
         for(const cancel of order.cancels){
@@ -427,9 +435,9 @@ export class Signer {
     }
     return false;
   }
-  private async admission(tx:Sql,crew:Crew){
+  private async admission(tx:Sql,crew:Crew,ownerAuthorized=false){
     const current=(await tx.query<Crew>('SELECT * FROM crews WHERE id=$1 FOR UPDATE',[crew.id])).rows[0];
-    if(!current||current.paused||current.broken_since||hash(current.policy)!==hash(crew.policy)||crew.policy.expiresAt<=Date.now())return false;
+    if(!current||current.paused||(current.automatic_entries_held_at&&!ownerAuthorized)||current.broken_since||hash(current.policy)!==hash(crew.policy)||crew.policy.expiresAt<=Date.now())return false;
     if((await tx.query('SELECT crew_id FROM paper_accounts WHERE crew_id=$1',[crew.id])).rows.length)return false;
     const command=(await tx.query<{action:'resume'|'pause'|'close';nonce:string;issued_at:number;signature:Hex}>('SELECT action,nonce,issued_at,signature FROM controls WHERE crew_id=$1 AND policy_hash=$2 ORDER BY created_at DESC,nonce DESC LIMIT 1',[crew.id,hash(crew.policy)])).rows[0];
     return command?.action==='resume'&&verifyMessage({address:crew.owner,message:controlMessage(crew.id,'resume',command.nonce,hash(crew.policy),command.issued_at),signature:command.signature});
@@ -452,7 +460,7 @@ export class Signer {
     if(account.assetPositions.filter(a=>+a.position.szi!==0).some(a=>!positions.some(p=>p.market===a.position.coin)))throw Error('Unmanaged position blocks new entries');
     if((await this.db.query("SELECT id FROM cards WHERE crew_id=$1 AND status='SENDING' LIMIT 1",[crew.id])).rows.length)return;
     const uncertain=await this.db.query('SELECT digest FROM slips WHERE crew_id=$1 AND ack IS NULL LIMIT 1',[crew.id]);if(uncertain.rows.length)throw Error('Unacknowledged order requires reconciliation');
-    const rows=await this.db.query<{id:Hex;body:{card:OwnerTrade['card'];policyHash:Hex;source?:string;mode?:string;authorization?:Omit<OwnerTrade,'card'>};verdict:{verdict:string};created_at:number;attestation:CardAttestation|null}>('SELECT * FROM cards WHERE crew_id=$1 AND status=$2 ORDER BY created_at LIMIT 1',[crew.id,'READY']);
+    const rows=await this.db.query<{id:Hex;body:{card:OwnerTrade['card'];policyHash:Hex;source?:string;mode?:string;authorization?:Omit<OwnerTrade,'card'>};verdict:{verdict:string};created_at:number;attestation:CardAttestation|null}>("SELECT * FROM cards WHERE crew_id=$1 AND status=$2 AND (NOT $3::boolean OR (body->>'source'='owner' AND body->'card'->'minimumBuy' IS NOT NULL)) ORDER BY created_at LIMIT 1",[crew.id,'READY',Boolean(crew.automatic_entries_held_at)]);
     const row=rows.rows[0];if(!row)return;
     if(Date.now()-row.created_at>900000){await recordCardStatus(this.db,row.id,'EXPIRED','IDEA_EXPIRED','This idea expired before execution.');return;}
     if(!this.entryTimes.has(row.id))this.entryTimes.set(row.id,Date.now()+randomInt(90001));
@@ -491,7 +499,7 @@ export class Signer {
     await this.db.query('INSERT INTO execution_steps VALUES($1,$2,$3,$4) ON CONFLICT(card_id,step) DO UPDATE SET started_at=excluded.started_at,finished_at=excluded.finished_at',[row.id,'sizer',sizingStartedAt,Date.now()]);
     this.entryTimes.delete(row.id);
     const claimed=await this.db.transaction(async tx=>{
-      if(!await this.admission(tx,crew))return false;
+      if(!await this.admission(tx,crew,Boolean(minimumBuy)))return false;
       return (await tx.query("UPDATE cards SET status='SENDING',updated_at=$2 WHERE id=$1 AND status='READY' RETURNING id",[row.id,Date.now()])).rows.length===1;
     });
     if(!claimed)return;
@@ -501,7 +509,7 @@ export class Signer {
     const result=await this.send(crew,'ENTRY',[
       {a:m.asset,b:buy,p:minimumBuy?.maxPrice??formatPrice(m.mark*(buy?1.005:.995),m.szDecimals),s:formatSize(sizing.size,m.szDecimals),r:false,t:{limit:{tif:'Ioc'}}},
       this.trigger(m,sizing.size,!buy,sizing.tp,'tp'),this.trigger(m,sizing.size,!buy,sizing.stop,'sl'),
-    ],'normalTpsl',row.id,{card:row.body,skeptic:row.verdict,sizer:{market:riskMarket,realizedLoss,freeMargin:Number(account.withdrawable),takerFee:Number(fees.userCrossRate),result:sizing}});
+    ],'normalTpsl',row.id,{card:row.body,skeptic:row.verdict,sizer:{market:riskMarket,realizedLoss,freeMargin:Number(account.withdrawable),takerFee:Number(fees.userCrossRate),result:sizing}},Boolean(minimumBuy));
     const state=await accountState(crew.account),actual=state.assetPositions.find(a=>a.position.coin===m.market)?.position;
     if(!actual||+actual.szi===0){await recordCardStatus(this.db,row.id,'UNFILLED','ENTRY_NOT_FILLED','The entry was not filled.');return;}
     const entryResult=result.response.response.data.statuses[0];
@@ -537,7 +545,7 @@ export class Signer {
     }catch(e){await event(this.db,crew.id,'signer_error',(e as Error).message);}}
     // RPC receipt confirmation may take minutes. It must never block the exit loop.
     if(!this.anchoring)this.anchoring=this.anchor().catch(async e=>{await event(this.db,null,'anchor_error',(e as Error).message).catch(()=>{});}).finally(()=>{this.anchoring=undefined;});
-    await heartbeat(this.db,'signer',{minimumHypeBuy:1,checkpointRecovered,mode:this.local?'local':'phala',hardwareAttested:!this.local,measurement:this.measurement,crews:crews.length,liveEnabled:config.LIVE_TRADING_ENABLED==='true'});
+    await heartbeat(this.db,'signer',{minimumHypeBuy:1,cappedMinimumBuy:true,checkpointRecovered,mode:this.local?'local':'phala',hardwareAttested:!this.local,measurement:this.measurement,crews:crews.length,liveEnabled:config.LIVE_TRADING_ENABLED==='true'});
   }
   /** Post up to four pending hourly roots in order and persist their confirmed transaction hashes. */
   async anchor(){

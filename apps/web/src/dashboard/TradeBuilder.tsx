@@ -3,18 +3,18 @@ import {uiText} from "../i18n/language.js";
 import React,{useEffect,useRef,useState} from 'react';
 import type {Crew} from '../../../../packages/core/domain.js';
 import {hash} from '../../../../packages/core/domain.js';
-import {ownerTradeMessage,type OwnerTrade,type TradeMode} from '../../../../packages/core/owner-trade.js';
+import {ownerTradeMessage,resumeAutomaticEntriesMessage,type OwnerTrade,type TradeMode} from '../../../../packages/core/owner-trade.js';
 import type {Sizing} from '../../../../packages/core/risk.js';
 import {connect} from '../wallet.js';
 import type {Api} from './ResearchPages.js';
 import './trade-builder.css';
 
-export type TradeIntent={market?:string;side?:'long'|'short';stop?:string;horizonH?:number;crewId?:string};
+export type TradeIntent={market?:string;side?:'long'|'short';stop?:string;horizonH?:number;crewId?:string;maxCollateralUSDC?:string};
 const INTENT_KEY='hyperhive-trade-intent';
 /** Keep scanner intent through wallet setup and crew creation in this browser tab. */
 export function readTradeIntent():TradeIntent|null{
  const query=new URLSearchParams(location.search),market=query.get('trade');
- if(market&&/^[A-Za-z0-9]{1,15}$/.test(market))return {market,side:query.get('side')==='short'?'short':'long',...(Number(query.get('stop'))>0?{stop:query.get('stop')!}:{})};
+ if(market&&/^[A-Za-z0-9]{1,15}$/.test(market))return {market,...(query.has('maxCollateralUSDC')?{maxCollateralUSDC:query.get('maxCollateralUSDC')!}:{}),side:query.get('side')==='short'?'short':'long',...(Number(query.get('stop'))>0?{stop:query.get('stop')!}:{})};
  try{const saved=JSON.parse(sessionStorage.getItem(INTENT_KEY)??'null');if(saved&&typeof saved==='object'&&!Array.isArray(saved))return saved;}catch{}return null;
 }
 export function saveTradeIntent(intent:TradeIntent|null){try{if(intent)sessionStorage.setItem(INTENT_KEY,JSON.stringify(intent));else sessionStorage.removeItem(INTENT_KEY);}catch{}}
@@ -29,12 +29,13 @@ export function TradeBuilder(p:Props){
  const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??(initial?.policy.markets.length===1?initial.policy.markets[0]:'')),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[submissionError,setSubmissionError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<{crewId:string;body:OwnerTrade}|null>(null),crew=p.crews.find(c=>c.id===crewId);
  const policyHash=crew?hash(crew.policy):'';
+ const maxCollateralUSDC=p.intent.maxCollateralUSDC;
  const allowed=Boolean(crew?.policy.markets.includes(market));
  const effectiveStop=stop||(preview?.ok&&preview.suggestedStop>0?String(preview.suggestedStop):'');
- const intent=():TradeIntent=>({crewId,market,side,stop,horizonH:horizon});
+ const intent=():TradeIntent=>({crewId,market,side,stop,horizonH:horizon,maxCollateralUSDC});
  useEffect(()=>{if(!crew&&initial){setCrewId(initial.id);if(!market&&initial.policy.markets.length===1)setMarket(initial.policy.markets[0]);}},[crew,initial,market]);
- useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.showModal();const url=new URL(location.href);for(const key of ['trade','side','stop'])url.searchParams.delete(key);history.replaceState(history.state,'',url.pathname+url.search+url.hash);return()=>previous?.focus();},[]);
- useEffect(()=>{saveTradeIntent({crewId,market,side,stop,horizonH:horizon});},[crewId,market,side,stop,horizon]);
+ useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.showModal();const url=new URL(location.href);for(const key of ['trade','side','stop','maxCollateralUSDC'])url.searchParams.delete(key);history.replaceState(history.state,'',url.pathname+url.search+url.hash);return()=>previous?.focus();},[]);
+ useEffect(()=>{saveTradeIntent({crewId,market,side,stop,horizonH:horizon,maxCollateralUSDC});},[crewId,market,side,stop,horizon,maxCollateralUSDC]);
  useEffect(()=>{
   if(busy||sent||request.current)return;
   setPreview(null);setError('');if(!p.owner||!crewId||!allowed)return;
@@ -44,7 +45,7 @@ export function TradeBuilder(p:Props){
   const update=async()=>{
    if(!document.hidden){
     try{
-     const result:Preview=await p.api(`/crews/${crewId}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{})})}`);
+     const result:Preview=await p.api(`/crews/${crewId}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{}),...(maxCollateralUSDC!==undefined?{maxCollateralUSDC}:{})})}`);
      if(cancelled)return;
      const limited=/\b429\b/.test(result.reason??'');
      delay=limited?Math.min(delay*2,60000):6000;
@@ -60,7 +61,7 @@ export function TradeBuilder(p:Props){
    if(!cancelled)timer=setTimeout(update,delay);
   };
   timer=setTimeout(update,250);return()=>{cancelled=true;clearTimeout(timer);};
- },[p.api,p.owner,crewId,policyHash,allowed,market,side,stop,sent?.id,retry,busy]);
+ },[p.api,p.owner,crewId,policyHash,allowed,market,side,stop,maxCollateralUSDC,sent?.id,retry,busy]);
  useEffect(()=>{
   if(!sent||!['AWAITING_ATTESTATION','READY','SENDING'].includes(sent.status))return;let cancelled=false;
   const update=async()=>{try{const result:Status=await p.api(`/crews/${crewId}/trades/${sent.id}`);if(!cancelled){setSent(current=>({...current,...result}));setError('');}}catch(e){if(!cancelled)setError('Status is unavailable. '+(e as Error).message);}};
@@ -68,10 +69,23 @@ export function TradeBuilder(p:Props){
  },[p.api,crewId,sent?.id,sent?.status]);
  const change=()=>{setSubmissionError('');request.current=null;setPreview(null);setError('');};
  async function checkStatus(){if(!request.current)return;try{const result:Status=await p.api(`/crews/${request.current.crewId}/trades/${request.current.body.nonce}`);setSent(result);saveTradeIntent(null);setError('');}catch(e){setError((e as Error).message);}}
+ async function resumeAutomatic(){
+  if(!crew?.automatic_entries_held_at||busy)return;
+  setBusy(true);setSubmissionError('');
+  try{
+   const {address,client}=await connect();
+   if(address.toLowerCase()!==p.owner.toLowerCase())throw Error('Connect the wallet that owns this crew');
+   const heldAt=crew.automatic_entries_held_at,issuedAt=Date.now();
+   const signature=await client.signMessage({message:resumeAutomaticEntriesMessage(crew,heldAt,issuedAt)});
+   await p.api('/crews/'+crew.id+'/resume-automatic-entries',{heldAt,issuedAt,signature});
+   p.onClose();p.onCrew(crew.id);
+  }catch(e){setSubmissionError((e as Error).message);}finally{setBusy(false);}
+ }
  async function place(){
   if(!crew||!preview?.ok||!preview.sizing||busy||request.current)return;
   setBusy(true);setSubmissionError('');setError('');
   try{
+   if(maxCollateralUSDC!==undefined&&preview.minimumBuy?.maxCollateralUSDC!==maxCollateralUSDC)throw Error('Refresh the collateral-capped quote');
    if(hash(crew.policy)!==preview.policyHash)throw Error('Crew settings changed. Refresh the trade');
    if(Date.now()-preview.checkedAt>10000)throw Error('Prices are out of date. Wait for a fresh preview');
    const {address,client}=await connect();if(address.toLowerCase()!==p.owner.toLowerCase())throw Error('Connect the wallet that owns this crew');
@@ -98,6 +112,7 @@ export function TradeBuilder(p:Props){
    {error&&<p role="alert" className="negative">{uiText(error)}</p>}
    <button className="primary trade-builder-submit" onClick={()=>{p.onClose();p.onCrew(crewId);}}>{uiText("View crew")}</button>
   </>:<form onSubmit={e=>{e.preventDefault();void place();}}>
+   {crew?.automatic_entries_held_at&&<p>{uiText("Automatic entries are on hold.")} <button type="button" disabled={busy||Boolean(request.current)} onClick={()=>void resumeAutomatic()}>{uiText("Resume automatic entries")}</button></p>}
    {submissionError&&<p role="alert" className="negative">{uiText(submissionError)}</p>}
    <fieldset disabled={busy||Boolean(request.current)}>
     {p.crews.length>1?<label>{uiText("Crew")}<select value={crewId} onChange={e=>{change();setCrewId(e.target.value);const next=p.crews.find(c=>c.id===e.target.value);if(next&&!next.policy.markets.includes(market)){setMarket('');setStop('');}}}>{p.crews.map(c=><option key={c.id} value={c.id}>{c.policy.name}</option>)}</select></label>:<p className="trade-builder-crew">{crew?.policy.name}</p>}
@@ -111,7 +126,7 @@ export function TradeBuilder(p:Props){
     </details>
    </fieldset>
    <div className="trade-builder-preview" aria-live="polite" aria-busy={loading}>
-    {loading?<p>{uiText("Checking size and prices…")}</p>:error?<p role="alert" className="negative">{uiText(error)}</p>:preview&&!preview.ok?<p>{uiText(preview.reason)}</p>:s?<><div>{preview?.minimumBuy&&<><span>{uiText("Buy quantity")}</span><b>{preview.minimumBuy.quantity} HYPE</b><span>{uiText("Maximum entry price")}</span><b>${preview.minimumBuy.maxPrice}</b></>}<span>{uiText("Size")}</span><b>{dollars(s.notional)}</b><span>{uiText("Leverage")}</span><b>{s.leverage}{uiText("x")}</b><span>{uiText("Stop")}</span><b>{dollars(s.stop)}</b><span>{uiText("Take-profit")}</span><b>{dollars(s.tp)}</b></div><p>{uiText("Most you can lose ≈ ")}<strong>{dollars(s.risk)}</strong></p><small>{preview?.minimumBuy?uiText("Your signature fixes the order quantity and maximum entry price. Fees are additional. The order can expire or fill partially."):uiText("Estimate at the stop, including fees. Gaps and slippage can increase losses. Size updates again when your crew places the trade.")}</small></>:<p>{uiText("Choose a market to see your trade size.")}</p>}
+    {loading?<p>{uiText("Checking size and prices…")}</p>:error?<p role="alert" className="negative">{uiText(error)}</p>:preview&&!preview.ok?<p>{uiText(preview.reason)}</p>:s?<><div>{preview?.minimumBuy&&<><span>{uiText("Buy quantity")}</span><b>{preview.minimumBuy.quantity} HYPE</b><span>{uiText("Maximum entry price")}</span><b>${preview.minimumBuy.maxPrice}</b>{preview.minimumBuy.maxCollateralUSDC&&<><span>{uiText("Maximum initial collateral")}</span><b>{preview.minimumBuy.maxCollateralUSDC} USDC</b></>}</>}<span>{uiText("Size")}</span><b>{dollars(s.notional)}</b><span>{uiText("Leverage")}</span><b>{s.leverage}{uiText("x")}</b><span>{uiText("Stop")}</span><b>{dollars(s.stop)}</b><span>{uiText("Take-profit")}</span><b>{dollars(s.tp)}</b></div><p>{uiText("Most you can lose ≈ ")}<strong>{dollars(s.risk)}</strong></p><small>{preview?.minimumBuy?uiText("Your signature fixes the order quantity and maximum entry price. Fees are additional. The order can expire or fill partially."):uiText("Estimate at the stop, including fees. Gaps and slippage can increase losses. Size updates again when your crew places the trade.")}</small></>:<p>{uiText("Choose a market to see your trade size.")}</p>}
    </div>
    <p className="trade-builder-disclaimer">{uiText("Not financial advice")}{preview?.mode==='paper'?uiText(" · Virtual funds only"):''}</p>
    {preview&&!preview.ok&&<button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onSetup(intent())}>{uiText("Open crew setup · keep this idea")}</button>}

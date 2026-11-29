@@ -198,5 +198,10 @@
     "source": "apps/api/telegram-posts.ts",
     "method": "POST",
     "url": "/api/setup/telegram-posts"
+  },
+  {
+    "source": "apps/api/trades.ts",
+    "method": "POST",
+    "url": "/api/crews/:id/resume-automatic-entries"
   }
 ]
