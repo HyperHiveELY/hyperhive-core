@@ -8,14 +8,14 @@ import {minimumTransfer,starterBridgeAmount,type FundingSnapshot} from './fundin
 import {fundingTarget} from './quick-start.js';
 
 const format=(value:number)=>value.toLocaleString(getLanguage(),{maximumFractionDigits:6})+' USDC';
-type Props={api:Api;detail:any;busy:boolean;preview:boolean;onWallet:()=>void;onRefresh:()=>void};
+type Props={compact?:boolean;api:Api;detail:any;busy:boolean;preview:boolean;onWallet:()=>void;onRefresh:()=>void};
 
-export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
+export function FundingStep({compact=false,api,detail,busy,preview,onWallet,onRefresh}:Props){
  const crew=detail.crew, path='/crews/'+crew.id+'/funding';
  const [snapshot,setSnapshot]=useState<FundingSnapshot|null>(null);
  const [error,setError]=useState(''),[revision,setRevision]=useState(0);
  const needsTokens=!detail.readiness?.aiTestingExempt&&!detail.readiness?.checks?.find((c:any)=>c.id==='tokens')?.ok;
- const pricing=useResource(needsTokens?'/tokens/pricing':null,api);
+ const pricing=useResource(needsTokens&&!compact?'/tokens/pricing':null,api);
  const refresh=useRef(onRefresh);
  refresh.current=onRefresh;
  useEffect(()=>{
@@ -39,6 +39,9 @@ export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
  if(!snapshot)return <div className="funding-step" role="status"><h2>{uiText(error?'Balance unavailable':'Checking your crew balance…')}</h2>{error&&<><p>{uiText(error)}</p><button className="primary" onClick={retry}>{uiText('Try again')}</button></>}</div>;
  const plan=minimumTransfer(snapshot,crew);
  const target=fundingTarget(crew),bridgeAmount=starterBridgeAmount(snapshot,crew,target);
+ const payment=plan.transfer>0?<ElysiumFunding compact={compact} crew={crew.account} owner={crew.owner} amount={bridgeAmount} preview={preview} onWallet={onWallet} onRefresh={retry}
+    checkAmount={async()=>starterBridgeAmount(await api(path),crew,target)}/>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>;
+ if(compact)return <div className="guided-funding" aria-label={uiText('Fund your crew')}>{payment}</div>;
  return <section className="funding-step" aria-label={uiText('Fund your crew')}>
   <header className="funding-heading"><span className="funding-mark"><Layers size={22}/></span><div>
    <h2>{uiText(plan.transfer?'Fund your crew':'Trading balance ready')}</h2>
@@ -46,8 +49,7 @@ export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
   </div><img className="funding-print" src="/art/sketches/position-sizing.png" width="220" height="145" alt=""/></header>
   <div className="funding-main">
    {!plan.transfer&&<p className="funding-amount">{format(snapshot.equity)}</p>}
-   {plan.transfer>0?<ElysiumFunding crew={crew.account} owner={crew.owner} amount={bridgeAmount} preview={preview} onWallet={onWallet} onRefresh={retry}
-    checkAmount={async()=>starterBridgeAmount(await api(path),crew,target)}/>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>}
+   {payment}
   </div>
   <details className="funding-receipt"><summary>{uiText('Starting balance')}</summary>
    <dl><div><dt>{uiText('Crew minimum')}</dt><dd>{format(MIN_CREW_EQUITY_USDC)}</dd></div>

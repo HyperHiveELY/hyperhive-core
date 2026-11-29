@@ -75,6 +75,10 @@ export function CrewSetupJourney({guided=false,onChart,api,cfg,onLaunch,ownerNee
   <button className="inline-link" disabled={busy} onClick={onRefresh}>{uiText('Refresh checks')}</button>
   {guided&&<button className="inline-link" disabled={busy} onClick={()=>onModal('pause')}>{uiText('Pause trading')}</button>}
  </div></section>;
+ if(guided&&next==='fund'&&api)return <section className="crew-flow"><CrewProgress step={2}/>
+  <FundingStep key={crewId} compact api={api} detail={detail} busy={busy} preview={cfg?.designPreview===true}
+   onWallet={()=>onModal('owner')} onRefresh={onRefresh}/>
+ </section>;
  const done=(id:string)=>checks.find(c=>c.id===id)?.ok===true;
  const ready=detail.readiness?.ready===true&&next==='start';
  const tasks=[{key:'fund',label:'Trading balance',done:done('funded')&&done('cap')},{key:'tokens',label:detail.readiness?.aiTestingExempt||detail.readiness?.aiTrial?.active?'AI usage':'AI Tokens',done:done('tokens')},{key:'approve',label:'Trading access',done:done('agent')},{key:'start',label:'Start trading',done:!detail.crew.paused&&ready}];

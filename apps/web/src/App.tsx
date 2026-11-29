@@ -173,7 +173,7 @@ export default function App(){
    setPassword('');setCrewWallet(wallet);setSeal(sealed);selectedRef.current=r.id;setSelected(r.id);setModal('');
    if(input.setup){setChartMarket(p.markets[0]);setDetail(null);setView('crew');history.replaceState(null,'','/dashboard/crew?'+new URLSearchParams({crew:r.id,launch:'1'}));}
    else setView('crew');
-   setNotice(!sealed?'Crew account created with its backup file only, because your wallet cannot unlock it. Keep the file and its password safe.':backupPassword?'Crew account created. Keep the downloaded backup file as a spare; your wallet also unlocks it.':'Crew account created. Your wallet unlocks it on any device.');
+   setNotice(input.setup&&sealed&&!backupPassword?'':!sealed?'Crew account created with its backup file only, because your wallet cannot unlock it. Keep the file and its password safe.':backupPassword?'Crew account created. Keep the downloaded backup file as a spare; your wallet also unlocks it.':'Crew account created. Your wallet unlocks it on any device.');
    return r.id as string;
   }finally{crewKey.fill(0);}
  }

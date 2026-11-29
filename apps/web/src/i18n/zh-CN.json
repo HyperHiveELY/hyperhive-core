@@ -1,4 +1,13 @@
 {
+  "You need {missing} more on Elysium to fund your crew with {amount} USDC.": "要为团队投入 {amount} USDC，你的 Elysium 钱包还差 {missing}。",
+  "Your wallet is ready to fund your crew with {amount} USDC.": "你的钱包可以为团队投入 {amount} USDC。",
+  "Add USDC": "添加 USDC",
+  "Add HYPE": "添加 HYPE",
+  "Review transfer": "核对转账",
+  "Checking your wallet balance…": "正在查询钱包余额…",
+  "Receive in your wallet on Elysium": "在你的 Elysium 钱包收款",
+  "Transfer from another wallet on Elysium, or use Relay to bridge from another network. Make this wallet the recipient.": "从另一个 Elysium 钱包转入，或通过 Relay 从其他网络跨链转入。请将下方的钱包设为收款方。",
+  "Open Relay bridge": "打开 Relay 跨链桥",
   "Amount to fund": "投入金额",
   "This is the starting balance for your crew. You will review the transfer and fees in your wallet.": "这是团队的起始资金。请在钱包中核对转账金额及费用。",
   "Review funding": "核对入金",
