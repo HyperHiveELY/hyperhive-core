@@ -6,7 +6,7 @@ import {useResource,type Api} from './ResearchPages.js';
 import {QUICK_AMOUNTS,QUICK_MIN,quickRules,type QuickRules} from './quick-start.js';
 
 export type QuickStartInput={amount:number;rules:QuickRules;country:string;accept:boolean;version?:string};
-type Props={api:Api;markets:{name:string}[];busy:boolean;onStart:(input:QuickStartInput)=>void;onCustomize:(choice:{amount:number;rules:QuickRules}|null)=>void};
+type Props={api:Api;markets:{name:string}[];busy:boolean;onStart:(input:QuickStartInput)=>void;onCustomize?:(choice:{amount:number;rules:QuickRules}|null)=>void};
 
 /** One card from wallet to a crew that is ready to fund: an amount, the trading terms and one button. */
 export function QuickStart({api,markets,busy,onStart,onCustomize}:Props){
@@ -27,13 +27,13 @@ export function QuickStart({api,markets,busy,onStart,onCustomize}:Props){
  const usd=(n:number)=>n.toLocaleString(getLanguage(),{style:'currency',currency:'USD',maximumFractionDigits:2});
  const terms=state?.termsText||'I have read and accept the published trading terms.';
  return <section className="quick-start" aria-labelledby="quick-start-title">
-  <h1 id="quick-start-title">{uiText('Let AI trade for you')}</h1>
-  <p>{uiText('Pick an amount. HyperHive opens a separate trading account on Hyperliquid for it, and AI scouts trade it within your limits.')}</p>
+  <h2 id="quick-start-title">{uiText('Amount to fund')}</h2>
+  <p>{uiText('This is the starting balance for your crew. You will review the transfer and fees in your wallet.')}</p>
   <div className="quick-amounts" role="group" aria-label={uiText('Amount')}>
    {QUICK_AMOUNTS.map(a=><button key={a} type="button" aria-pressed={value===a} disabled={busy} onClick={()=>setAmount(String(a))}>{usd(a)}</button>)}
    <span className="input-unit"><input type="number" inputMode="decimal" min={QUICK_MIN} step="any" aria-label={uiText('Other amount in USDC')} disabled={busy} value={amount} onChange={e=>setAmount(e.target.value)}/><span>USDC</span></span>
   </div>
-  {rules?<p className="quick-rules"><ShieldCheck size={15}/><span>{rules.markets.join(' · ')} · {uiText('Weekly risk')} {usd(rules.weeklyBudget)} · {uiText('No new trades above')} {usd(rules.maxAccountValue)} <button type="button" className="inline-link" disabled={busy} onClick={()=>onCustomize(rules?{amount:value,rules}:null)}>{uiText('Customize')}</button></span></p>
+  {rules?<p className="quick-rules"><ShieldCheck size={15}/><span>{rules.markets.join(' · ')} · {uiText('Weekly risk')} {usd(rules.weeklyBudget)} · {uiText('No new trades above')} {usd(rules.maxAccountValue)} {onCustomize&&<button type="button" className="inline-link" disabled={busy} onClick={()=>onCustomize(rules?{amount:value,rules}:null)}>{uiText('Customize')}</button>}</span></p>
    :<p className="negative" role="alert">{uiText(problem)}</p>}
   {access.error&&<p role="alert">{uiText(access.error)} <button type="button" onClick={access.reload}>{uiText('Try again')}</button></p>}
   {state&&!open&&<p role="status">{uiText('Trading enrollment is currently closed.')}</p>}
@@ -43,7 +43,7 @@ export function QuickStart({api,markets,busy,onStart,onCustomize}:Props){
    {uiText(terms)!==terms&&<details><summary>{uiText('Original terms in English')}</summary><p lang="en">{terms}</p></details>}
    {state.termsUrl&&<a href={state.termsUrl} target="_blank" rel="noreferrer">{uiText('Read the published terms')}</a>}
   </div>}
-  <button className="primary wide" disabled={busy||!ready} onClick={()=>rules&&onStart({amount:value,rules,country:needsCountry?country:'',accept:!accepted,version:state?.version})}>{uiText(busy?'Waiting for your wallet…':'Start')}<ArrowRight size={17}/></button>
+  <button className="primary wide" disabled={busy||!ready} onClick={()=>rules&&onStart({amount:value,rules,country:needsCountry?country:'',accept:!accepted,version:state?.version})}>{uiText(busy?'Waiting for your wallet…':'Review funding')}<ArrowRight size={17}/></button>
   <ol className="quick-steps">
    <li>{uiText('Sign the same unlock message twice in your wallet to open the trading account. The second signature checks that your wallet can unlock it again. No password or backup file.')}</li>
    <li>{uiText('Send the USDC from your Elysium wallet. Keep a little HYPE there for the network fee.')}</li>

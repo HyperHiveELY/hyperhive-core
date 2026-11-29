@@ -1,6 +1,7 @@
 import {uiText} from "../i18n/language.js";
 import {MIN_CREW_EQUITY_USDC} from '../../../../packages/core/domain.js';
 import {TradingAcknowledgment} from './TradingAcknowledgment.js';
+import {CrewProgress} from './CrewProgress.js';
 import {FundingStep} from './FundingStep.js';
 import {TokensPage} from './TokensPage.js';
 import {type Api} from './ResearchPages.js';
@@ -50,14 +51,30 @@ function connectingStep(checks:ReadinessCheck[],next:string){
  const open=checks.filter(c=>!c.ok).map(c=>c.id);
  return next==='service'&&open.length>0&&open.every(id=>id==='identity'||id==='agent')?'connecting':next;
 }
-export function CrewSetupJourney({api,cfg,onLaunch,ownerNeedsConnection,unlocked=true,sealed=false,backupSaved=true,detail,busy,onModal,onNavigate,onRefresh,onPoll}:{ownerNeedsConnection?:boolean;onLaunch?:(allowApproval:boolean)=>void;api?:Api;cfg?:any;unlocked?:boolean;sealed?:boolean;backupSaved?:boolean;onPoll?:()=>void;detail:any;busy:boolean;onModal:(modal:string)=>void;onNavigate:(view:string)=>void;onRefresh:()=>void}){
+export function CrewSetupJourney({guided=false,onChart,api,cfg,onLaunch,ownerNeedsConnection,unlocked=true,sealed=false,backupSaved=true,detail,busy,onModal,onNavigate,onRefresh,onPoll}:{guided?:boolean;onChart?:()=>void;ownerNeedsConnection?:boolean;onLaunch?:(allowApproval:boolean)=>void;api?:Api;cfg?:any;unlocked?:boolean;sealed?:boolean;backupSaved?:boolean;onPoll?:()=>void;detail:any;busy:boolean;onModal:(modal:string)=>void;onNavigate:(view:string)=>void;onRefresh:()=>void}){
  const checks:ReadinessCheck[]=detail.readiness?.checks??[],calculated=nextCrewStep(checks),next=calculated==='fund'&&detail.crew.policy.maxAccountValue<MIN_CREW_EQUITY_USDC?'capMinimum':calculated==='start'&&detail.readiness?.ready!==true?'service':connectingStep(checks,calculated),[expanded,setExpanded]=useState(false);
  // While the signer registers a new crew, re-read it quietly every 10 seconds for up to 5 minutes instead of asking the owner to refresh.
  // Each read costs the API several exchange requests, so this stops on its own; "Check now" stays available.
  const poll=useRef(onPoll);poll.current=onPoll;
  const crewId=detail.crew.id;
  useEffect(()=>{if(next!=='connecting'||!poll.current)return;const timer=setInterval(()=>{if(document.hidden)return;const used=(connectingPolls.get(crewId)??0)+1;connectingPolls.set(crewId,used);if(used>30)clearInterval(timer);else poll.current?.();},10000);return()=>clearInterval(timer);},[next,crewId]);
+ useEffect(()=>{
+  if(!detail.startPending||!poll.current)return;
+  const timer=setInterval(()=>{if(!document.hidden)poll.current?.();},5000);
+  return ()=>clearInterval(timer);
+ },[crewId,detail.startPending]);
  if(checks.some(c=>c.id==='paper'))return <section className="journey-card crew-activation" aria-label={uiText("Practice trading")}><div className="activation-next"><div><h2>{uiText("Your crew is set up for practice trading.")}</h2><p>{uiText("It trades 100 virtual USDC against live market data with real AI scouts, so you can see how it behaves before risking money. Mainnet trading stays blocked for this crew.")}</p></div><button className="primary" onClick={()=>onNavigate('trading')}>{uiText("Open practice trading")}<ArrowRight size={15}/></button></div></section>;
+ if(guided&&!detail.crew.paused)return <section className="crew-flow"><CrewProgress step={4}/><div className="flow-panel">
+  <h1>{uiText('Your crew is running.')}</h1><p>{detail.crew.policy.name} · {detail.crew.policy.markets.join(' · ')}</p>
+  <p>{uiText('Your crew is looking for trades that meet its rules.')}</p>
+  <button className="primary" onClick={onChart}>{uiText('View trading chart')}</button>
+  <button className="inline-link" disabled={busy} onClick={()=>onModal('pause')}>{uiText('Pause trading')}</button>
+ </div></section>;
+ if(detail.startPending&&detail.crew.paused)return <section className="crew-flow">{guided&&<CrewProgress step={3}/>}<div className="flow-panel" role="status">
+  <h2>{uiText('Starting your crew…')}</h2><p>{uiText('Your start request is signed. Waiting for the trading service to confirm.')}</p>
+  <button className="inline-link" disabled={busy} onClick={onRefresh}>{uiText('Refresh checks')}</button>
+  {guided&&<button className="inline-link" disabled={busy} onClick={()=>onModal('pause')}>{uiText('Pause trading')}</button>}
+ </div></section>;
  const done=(id:string)=>checks.find(c=>c.id===id)?.ok===true;
  const ready=detail.readiness?.ready===true&&next==='start';
  const tasks=[{key:'fund',label:'Trading balance',done:done('funded')&&done('cap')},{key:'tokens',label:detail.readiness?.aiTestingExempt||detail.readiness?.aiTrial?.active?'AI usage':'AI Tokens',done:done('tokens')},{key:'approve',label:'Trading access',done:done('agent')},{key:'start',label:'Start trading',done:!detail.crew.paused&&ready}];
@@ -79,11 +96,12 @@ export function CrewSetupJourney({api,cfg,onLaunch,ownerNeedsConnection,unlocked
  const canLaunch=onLaunch&&detail.crew.paused&&(ready||next==='approve'&&(unlocked||sealed)&&checks.every(c=>c.ok||c.id==='agent'));
  const launchReview=canLaunch&&<div className="activation-next"><div>
   <h2>{uiText('Start your crew')}</h2>
+  {guided&&detail.state?.marginSummary?.accountValue!=null&&<p>{uiText('Trading balance')} · {Number(detail.state.marginSummary.accountValue).toLocaleString(undefined,{maximumFractionDigits:2})} USDC</p>}
   <p><b>{detail.crew.policy.markets.join(' · ')}</b> · {uiText('Weekly risk budget')} {detail.crew.policy.weeklyBudget} USDC · {uiText('Account limit')} {detail.crew.policy.maxAccountValue} USDC</p>
   {next==='approve'&&<><p>{uiText('Authorize the trading agent to place and close orders until your policy expires. It cannot withdraw funds.')}</p>
    <p>{uiText('Expires')} {new Date(detail.crew.policy.expiresAt).toLocaleDateString()} {cfg?.builder&&<>· {uiText('Builder fee approval cap')} 0.05%</>}</p>
    <details><summary>{uiText('Trading agent')}</summary><code className="journey-address">{detail.identity?.agent}</code>{cfg?.builder&&<code className="journey-address">{cfg.builder}</code>}</details></>}
   <p>{uiText('Your signature starts real trading. Losses can exceed your weekly risk budget.')}</p>
- </div><button className="primary" disabled={busy} onClick={()=>onLaunch(next==='approve')}>{uiText(busy?'Waiting…':ownerNeedsConnection?'Connect or unlock wallet':next==='approve'?'Approve & start trading':'Sign & start trading')}<ArrowRight size={15}/></button></div>;
- return <section className="journey-card crew-activation" aria-label={uiText("Crew activation")}><div className="activation-heading"><span className="guided-eyebrow">{detail.crew.paused?uiText("Get your crew ready"):uiText("Crew status")}</span><button className="inline-link" disabled={busy} onClick={onRefresh}>{uiText("Refresh checks")}</button></div><ol className="activation-rail">{tasks.map((task,i)=><li key={task.key} aria-current={next===task.key||next==='connecting'&&task.key==='approve'?'step':undefined} className={task.done?'complete':next===task.key||next==='connecting'&&task.key==='approve'?'current':''}><span>{task.done?<Check size={13}/>:i+1}</span>{uiText(task.label)}</li>)}</ol>{next==='access'&&api?<div className="activation-next"><TradingAcknowledgment key={detail.crew.owner} api={api} onEligibility={eligible=>{if(eligible)onRefresh();}}/></div>:next==='fund'&&api?<FundingStep key={detail.crew.id} preview={cfg?.designPreview===true} onWallet={()=>onModal('owner')} api={api} detail={detail} busy={busy} onRefresh={onRefresh}/>:next==='tokens'&&api?<TokensPage api={api} owner={detail.crew.owner} cfg={cfg} compact onConnect={()=>onModal('owner')} onPaid={onRefresh}/>:launchReview||<div className="activation-next"><div><h2>{uiText(title)}</h2><p>{uiText(description)}</p></div><button className="primary" disabled={busy||(next==='start'&&!ready)} onClick={action}>{uiText(label)}<ArrowRight size={15}/></button></div>}<button className="journey-check-toggle" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{checks.filter(c=>c.ok).length}{uiText(" of ")}{checks.length}{uiText(" checks passed ")}<ChevronRight size={14}/></button>{expanded&&<div className="journey-checks">{checks.length?checks.map(c=><div key={c.id}><span className={c.ok?'positive':'muted'}>{c.ok?<UiCheck size={13}/>:<UiPending size={13}/>}</span>{uiText(c.label)}</div>):<p>{uiText("Waiting for readiness data.")}</p>}</div>}</section>;
+ </div><button className="primary" disabled={busy} onClick={()=>onLaunch(next==='approve')}>{uiText(busy?'Waiting…':ownerNeedsConnection?'Connect or unlock wallet':guided?'Start trading':next==='approve'?'Approve & start trading':'Sign & start trading')}<ArrowRight size={15}/></button></div>;
+ return <div className={guided?'crew-flow':undefined}>{guided&&<CrewProgress step={next==='fund'?2:3}/>}<section className="journey-card crew-activation" aria-label={uiText("Crew activation")}><div className="activation-heading"><span className="guided-eyebrow">{detail.crew.paused?uiText("Get your crew ready"):uiText("Crew status")}</span><button className="inline-link" disabled={busy} onClick={onRefresh}>{uiText("Refresh checks")}</button></div>{!guided&&<ol className="activation-rail">{tasks.map((task,i)=><li key={task.key} aria-current={next===task.key||next==='connecting'&&task.key==='approve'?'step':undefined} className={task.done?'complete':next===task.key||next==='connecting'&&task.key==='approve'?'current':''}><span>{task.done?<Check size={13}/>:i+1}</span>{uiText(task.label)}</li>)}</ol>}{next==='access'&&api?<div className="activation-next"><TradingAcknowledgment key={detail.crew.owner} api={api} onEligibility={eligible=>{if(eligible)onRefresh();}}/></div>:next==='fund'&&api?<FundingStep key={detail.crew.id} preview={cfg?.designPreview===true} onWallet={()=>onModal('owner')} api={api} detail={detail} busy={busy} onRefresh={onRefresh}/>:next==='tokens'&&api?<TokensPage api={api} owner={detail.crew.owner} cfg={cfg} compact onConnect={()=>onModal('owner')} onPaid={onRefresh}/>:launchReview||<div className="activation-next"><div><h2>{uiText(title)}</h2><p>{uiText(description)}</p></div><button className="primary" disabled={busy||(next==='start'&&!ready)} onClick={action}>{uiText(label)}<ArrowRight size={15}/></button></div>}<button className="journey-check-toggle" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{checks.filter(c=>c.ok).length}{uiText(" of ")}{checks.length}{uiText(" checks passed ")}<ChevronRight size={14}/></button>{expanded&&<div className="journey-checks">{checks.length?checks.map(c=><div key={c.id}><span className={c.ok?'positive':'muted'}>{c.ok?<UiCheck size={13}/>:<UiPending size={13}/>}</span>{uiText(c.label)}</div>):<p>{uiText("Waiting for readiness data.")}</p>}</div>}</section></div>;
 }

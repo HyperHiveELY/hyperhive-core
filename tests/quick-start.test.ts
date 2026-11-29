@@ -141,8 +141,8 @@ describe('crew creation with a wallet-sealed key',()=>{
 });
 
 const ids=['access','policy','ai','worker','signer','identity','funded','margin','cap','agent','journal','record','tokens','metering'];
-function journey(failing:string[],props:{sealed?:boolean;unlocked?:boolean}={}){
- const detail={crew:{id:'c1',owner:'0x'+'11'.repeat(20),account:'0x'+'22'.repeat(20),paused:true,policy:{name:'My crew',markets:['BTC','ETH','HYPE'],weeklyBudget:5,maxAccountValue:50,expiresAt:Date.UTC(2027,4,27)}},identity:{agent:'0x'+'44'.repeat(20)},
+function journey(failing:string[],props:{sealed?:boolean;unlocked?:boolean;guided?:boolean;queued?:boolean;running?:boolean}={}){
+ const detail={startPending:props.queued,crew:{id:'c1',owner:'0x'+'11'.repeat(20),account:'0x'+'22'.repeat(20),paused:!props.running,policy:{name:'My crew',markets:['BTC','ETH','HYPE'],weeklyBudget:5,maxAccountValue:50,expiresAt:Date.UTC(2027,4,27)}},identity:{agent:'0x'+'44'.repeat(20)},
   readiness:{ready:failing.length===0,checks:ids.map(id=>({id,label:id+' check',ok:!failing.includes(id)}))}};
  return renderToStaticMarkup(React.createElement(CrewSetupJourney,{detail,busy:false,onModal:()=>{},onNavigate:()=>{},onRefresh:()=>{},onLaunch:()=>{},unlocked:false,...props}));
 }
@@ -158,8 +158,21 @@ it('lets a wallet-sealed crew approve and start without a backup file',()=>{
 });
 it('renders the start card with one-tap amounts and the starter rules',()=>{
  const html=renderToStaticMarkup(React.createElement(QuickStart,{api:async()=>({}),markets:[{name:'BTC'},{name:'ETH'},{name:'HYPE'}],busy:false,onStart:()=>{},onCustomize:()=>{}}));
- expect(html).toContain('Let AI trade for you');
+ expect(html).toContain('Amount to fund');
  for(const amount of ['$25.00','$50.00','$100.00'])expect(html).toContain(amount);
  expect(html).toContain('BTC · ETH · HYPE');expect(html).toContain('No password or backup file.');expect(html).toContain('Sign the same unlock message twice');
- expect(html).toMatch(/<button class="primary wide" disabled="">Start/);
+ expect(html).toMatch(/<button class="primary wide" disabled="">Review funding/);
+});
+
+it('keeps a funded crew on its final start step until the signer confirms it is running',()=>{
+ const ready=journey(['agent'],{guided:true,sealed:true});
+ expect(ready).toContain('Start trading');
+ expect(ready).not.toContain('Your crew is running.');
+ const queued=journey([],{guided:true,queued:true});
+ expect(queued).toContain('Starting your crew…');
+ expect(queued).not.toContain('Your crew is running.');
+ expect(queued).not.toContain('>Start trading<');
+ const running=journey([],{guided:true,running:true});
+ expect(running).toContain('Your crew is running.');
+ expect(running).toContain('Pause trading');
 });
