@@ -9,14 +9,15 @@ const number=(n:number|null|undefined,digits=2)=>n==null?'—':n.toLocaleString(
 const price=(n:number|null|undefined)=>n==null?'—':n>0&&n<0.000001?n.toExponential(3):number(n,n<1?6:n<100?3:2);
 const compact=(n:number|null|undefined)=>n==null?'—':new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n);
 const change=(n:number|null|undefined)=>n==null?'—':(n>=0?'+':'')+n.toFixed(2)+'%';
-type Props={inspector:React.ReactNode;toolbar?:React.ReactNode;children:(market:Market|undefined,select:(id:string)=>void)=>React.ReactNode};
-export function MarketWorkspace({inspector,children,toolbar}:Props){
+type Props={initialMarket?:string|null;onChartMarket?:(coin:string|null)=>void;inspector:React.ReactNode;toolbar?:React.ReactNode;children:(market:Market|undefined,select:(id:string)=>void)=>React.ReactNode};
+export function MarketWorkspace({initialMarket,onChartMarket,inspector,children,toolbar}:Props){
  const [catalog,setCatalog]=useState<Awaited<ReturnType<typeof loadCatalog>>|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
- const [selected,setSelected]=useState('Perps:HYPE'),[query,setQuery]=useState(''),[kind,setKind]=useState('All'),[sort,setSort]=useState('volume'),[showClosed,setShowClosed]=useState(false);
+ const [selected,setSelected]=useState(()=>initialMarket&&/^[A-Za-z0-9]{1,15}$/.test(initialMarket)?'Perps:'+initialMarket:'Perps:HYPE'),[query,setQuery]=useState(''),[kind,setKind]=useState('All'),[sort,setSort]=useState('volume'),[showClosed,setShowClosed]=useState(false);
  const [favorites,setFavorites]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem('hh.market-watchlist')??'null');return Array.isArray(saved)&&saved.every(id=>typeof id==='string')?saved:['Perps:HYPE'];}catch{return ['Perps:HYPE'];}});
  const [chart,setChart]=useState<{id:string;candles:any[];error:string;loading:boolean}>({id:selected,candles:[],error:'',loading:true}),[chartReload,setChartReload]=useState(0);
  const [mobilePane,setMobilePane]=useState('Market');const search=useRef<HTMLInputElement>(null);
  const markets=catalog?.markets??[],market=markets.find(m=>m.id===selected);
+ useEffect(()=>{onChartMarket?.(selected.startsWith('Perps:')?selected.slice(6):null);},[selected,onChartMarket]);
  const candles=chart.id===selected?chart.candles:[],chartError=chart.id===selected?chart.error:'',chartLoading=chart.id!==selected||chart.loading;
  useEffect(()=>{try{localStorage.setItem('hh.market-watchlist',JSON.stringify(favorites));}catch{}},[favorites]);
  useEffect(()=>{const controller=new AbortController();setLoading(true);setError('');loadCatalog(controller.signal).then(result=>{if(!controller.signal.aborted)setCatalog(result);}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[reload]);
@@ -29,7 +30,7 @@ export function MarketWorkspace({inspector,children,toolbar}:Props){
    .catch(e=>{if(!controller.signal.aborted)setChart({id:selected,candles:[],error:e.message,loading:false});});
   return()=>controller.abort();
  },[selected,market?.coin,chartReload]);
- useEffect(()=>{const id=setInterval(()=>{setReload(v=>v+1);setChartReload(v=>v+1);},60000);return()=>clearInterval(id);},[]);
+ useEffect(()=>{const id=setInterval(()=>{if(document.hidden)return;setReload(v=>v+1);setChartReload(v=>v+1);},60000);return()=>clearInterval(id);},[]);
  const filtered=useMemo(()=>markets.filter(m=>(showClosed||!m.delisted)&&(kind==='All'||kind==='Saved'&&favorites.includes(m.id)||m.kind===kind)&&matchesMarket(m,query)).sort((a,b)=>sort==='name'?a.label.localeCompare(b.label):sort==='change'?(b.change??-Infinity)-(a.change??-Infinity):(b.volume??-1)-(a.volume??-1)),[markets,query,kind,favorites,sort,showClosed]);
  function selectMarket(id:string){setSelected(id);setMobilePane('Market');requestAnimationFrame(()=>document.getElementById('selected-market-heading')?.focus({preventScroll:true}));}
  return <>

@@ -59,7 +59,7 @@ export function DraftReview({draft,fields:f,heading,onAccept,onEdit}:{draft:Crew
   <p className="stage-intro">{fill(uiText('{scouts} watch {markets}, risking up to {budget} a week.'),{scouts:uiText(scouts),markets:f.chosen.join(', '),budget:usd(f.budget)})}</p>
   <div className="builder-review">{rows.map(([label,value])=><div className="review-line" key={label}><span>{uiText(label)}</span><b>{value}</b></div>)}</div>
   <div className="crew-draft-notes" aria-labelledby="crew-draft-notes-title"><h3 id="crew-draft-notes-title">{uiText('What I assumed or changed')}</h3>{draft.notes.length?<ul>{draft.notes.map(note=><li key={note.id}>{noteText(note)}</li>)}</ul>:<p><Check size={14}/>{uiText('Nothing. Every setting came from what you wrote.')}</p>}</div>
-  <small className="crew-draft-next">{uiText('Nothing is signed yet. Next, you set a backup password and confirm the trading terms. Losses can exceed your weekly risk budget.')}</small>
+  <small className="crew-draft-next">{uiText('Nothing is signed yet. Next, you confirm the trading terms and sign with your wallet. Losses can exceed your weekly risk budget.')}</small>
   <div className="builder-footer"><button type="button" onClick={onEdit}>{uiText('Change something')}</button><button className="primary" onClick={onAccept}>{uiText('Looks good')}<ArrowRight size={15}/></button></div>
  </div>;
 }

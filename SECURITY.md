@@ -11,7 +11,7 @@ Book an external security auditor for the following scope, in this priority orde
 3. **Contracts.** Roles, timelocks, measurement registration, root sequencing, one-time Auditor wiring, bonds and accounting.
 4. **Record and proof pipeline.** Signed slips, fill matching, missing records, archive roots, replay resistance and independent verification.
 5. **API authentication and payments.** Sessions, ownership checks, request origins, rate limits, payment confirmation and duplicate settlement.
-6. **Web wallet handling.** Key storage, backups, signing prompts, account selection, recovery and browser code delivery.
+6. **Web wallet handling.** Key storage, backups, wallet-unlock sealed copies, signing prompts, account selection, recovery and browser code delivery.
 
 [TEAM] Add the review provider, agreed scope, source revision, dates, report and fix status when booked and completed. Internal tests and automated scans do not replace this review.
 
@@ -25,15 +25,15 @@ If the reporting form is unavailable, ask the maintainers for a private contact 
 
 | Authority | Holder and powers | Incident action |
 | --- | --- | --- |
-| Crew account | Browser-held key signs policy, approves/revokes the named agent, transfers or withdraws | Use the crew backup and direct recovery tool or the venue. Preserve protective orders until flat. |
-| Owner account | Signs authenticated session, Pause, Close and Start for its own crew | Pause entries. Request Close when appropriate. Check the venue before considering a queue acknowledgement complete. |
+| Crew account | Browser-held key signs policy, approves/revokes the named agent, transfers or withdraws. The server also keeps a copy encrypted to the owner’s signature of that crew’s unlock message | Unlock with the owner wallet or a backup file. The direct recovery tool needs a backup file. Preserve protective orders until flat. If the unlock message was signed anywhere other than this site, withdraw and replace the crew. |
+| Owner account | Signs authenticated session, Pause, Close and Start for its own crew. Its unlock-message signature also opens the crew key | Pause entries. Request Close when appropriate. Check the venue before considering a queue acknowledgement complete. Treat an owner compromise as a crew-key compromise: withdraw and replace the crew. |
 | Trading agent | Local seed or measured Phala process, per crew and policy generation | Revoke the agent at HyperCore on suspected compromise. On-chain retirement prevents a compliant signer from opening new exposure. |
 | Slip poster | Measured signer funded with Elysium gas | Registers an immutable crew/account binding before its first hosted entry. Posts hourly roots. Stop posting and retire the measurement on compromise. |
 | Team wallet | Owns MeasurementRegistry | Approves a signer measurement and binds its poster in one call. It takes effect immediately and is recorded as a public on-chain event; there is no notice period. Retire a suspect measurement through the guardian. |
 | Governance | TimelockController with no minimum delay, configured proposer/canceller and open execution of ready operations | Controls one-time auditor wiring, the router allowlist and buy/burn amounts. Scheduled changes can be executed immediately; there is no public notice period. Review current roles on-chain. |
 | Guardian | Address specified in deployment inputs | Can retire measurements and halt auditor rounds. Governance alone resumes rounds. User withdrawals and reward claims stay callable. |
 | Bonded auditors | Independent operator wallets and their vote backups | Check the public roster, archive and venue, commit, reveal, finalize and claim. Preserve vote backups through restart. |
-| Operator and recipients | Host operator controls database, AI credentials, checkout receiver and eligibility settings. Worker, treasury and burn destinations are constructor-bound | Isolate affected hosts, suspend new admissions, reconcile invoice and order journals, rotate exposed service credentials. |
+| Operator and recipients | Host operator controls database, AI credentials, checkout receiver and eligibility settings. Worker, treasury and burn destinations are constructor-bound | Isolate affected hosts, suspend new admissions, reconcile invoice and order journals, rotate exposed service credentials. A database copy includes wallet-unlock ciphertext, which opens only with the owner’s signature. |
 
 The timelock administers its own role grants and revocations and can change its delay only through a scheduled call to itself; it is deployed with no minimum delay. Proposers schedule operations, cancellers cancel pending operations, and anyone can execute a ready operation when the executor role is open. The deployer receives no separate permanent administrator role. The timelock owns SlipRoot and BuyBurn; the team wallet owns MeasurementRegistry directly. Their inherited ownership controls include proposing an ownership transfer, acceptance by the named successor and renunciation. The token recipient holds the initial supply. Each holder can transfer or burn its own tokens or authorize a spender.
 
@@ -53,6 +53,7 @@ Trust boundaries include the delivered browser code, local filesystem or enclave
 | AI reservations, token settlement and recovery remain idempotent | tests/tokens.test.ts, tests/postgres.test.ts |
 | Entry sizing respects weekly risk and available margin | tests/risk.test.ts, tests/risk-properties.test.ts |
 | Browser key encryption and backup restoration bind account identity | tests/wallet.test.ts, tests/owner-wallet-replacement.test.ts |
+| Wallet unlock stores ciphertext only, binds crew, account, owner and site, and is owner-only | tests/crew-unlock.test.ts |
 | Receipt and runtime verification use an independent build and expected roles | packages/core/deployment-verification.ts, tests/elysium.test.ts, tests/deployment-rehearsal.test.ts |
 | Fee split and strict-majority mathematical obligations | scripts/prove-accounting.py |
 
@@ -67,6 +68,16 @@ During an incident, pause new admissions and retain the signer’s protective ex
 ## Accepted risks and release gates
 
 No open audit finding has been accepted on behalf of the owner. Local signing, historical frontend assets and third-party notices have the scope documented in README and third-party/NOTICES.md. The deployment is immutable. Regenerate all seven deployment transactions after contract changes and recheck runtime hashes. Keep previous unsigned plans and published evidence labeled by build. Mainnet activation requires verified deployments and signer attestation, funded acceptance, operational contacts and owner approval.
+
+### Wallet unlock
+
+Crews created in this app use wallet unlock. Before a crew is created, the owner wallet signs a fixed EIP-4361 message for it twice. The message names the site’s domain, so wallets that check domains warn when another site asks for it, and it states that the signature opens the crew’s key. The two signatures must match. A wallet that signs the same message differently each time cannot open the copy later, so the start card stops before anything exists or can be funded; with a backup password set in the advanced builder, the crew is created with its backup file only. The signatures never leave the browser. HKDF-SHA256 turns the signature into an AES-256-GCM key that encrypts the crew’s 32-byte private key. The API stores the crew and its sealed copy in one transaction. The API also still accepts crews without a copy, from older clients and from wallets that cannot repeat a signature; those crews rely on their backup file.
+
+The server stores one `crew_key_seals` row per crew: the crew ID, the owner and the sealed copy. The copy holds the format, crew ID, crew account, owner, site host, the message’s issue time, IV and ciphertext, and the encryption authenticates every field. The issue time is fixed when the copy is made, so renewing the crew’s policy does not change the unlock message. The copy never contains the signature or the key. Only the signed-in owner can read it. It is written once: the API refuses to replace it and has no route to delete it, so a stolen session cannot destroy the only copy of a key. A crew made without a copy can add one once, and only with the crew key’s signature over that copy, which the owner provides by unlocking with the backup file first. The crew journal records each copy. Database backups include these rows.
+
+Anyone who holds both the sealed copy and the owner’s signature of that message can decrypt the crew key. The message never changes, so a signature given to another site stays useful to whoever also obtains the copy, for example from the database or a backup. A compromised owner wallet can sign in, read the copy and sign the message itself, so it controls the crew key. After a suspected leak, withdraw and replace the crew.
+
+Wallet unlock works only on the site host where the copy was made, and the unlock dialog links there from any other host. Operators must never remove or rename a host in `PUBLIC_ORIGIN` or `EXTRA_ORIGINS` after owners have used it, and should ask owners to save backup files before any domain change. A password backup file is optional. The advanced crew builder writes one when a password is set, and **Save backup file** in the crew account writes one later after one owner-wallet signature. The standalone recovery tool reads backup files only. Without a backup file, losing the database row, losing the site host, or the HyperHive API being unavailable leaves the crew key out of reach. The signer can still close positions, but nobody can withdraw from the crew account until the copy is reachable again.
 
 ### Key service and trade-card authority
 

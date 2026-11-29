@@ -212,7 +212,7 @@ export const whitepaper = {
       ['p', 'Pausing a crew, running out of Tokens or losing the AI service stops new entries only. Exits continue.'],
     ]},
     {id: 'custody', title: 'Custody and authority', blocks: [
-      ['p', 'Each crew trades from a fresh Hyperliquid account created in the user’s browser. Its key never leaves the browser. The user approves the Executor’s trading key once, as a named agent, for at most 180 days, together with a builder fee cap of 0.05%.'],
+      ['p', 'Each crew trades from a fresh Hyperliquid account created in the user’s browser. Its key never leaves the browser unencrypted. HyperHive stores an encrypted copy that opens only with the owner wallet’s signature of that crew’s unlock message, so the owner wallet unlocks the crew on any device. A password backup file is optional. The user approves the Executor’s trading key once, as a named agent, for at most 180 days, together with a builder fee cap of 0.05%.'],
       ['table', ['Key', 'Held by', 'Can do'], authority],
       ['p', 'Two rules limit the trading key. Hyperliquid’s rule: an agent key cannot withdraw or send funds to another address. HyperHive’s rule: the signer only uses it for orders, changes, cancels and leverage, and refuses transfers, vault moves and approvals. A stolen key could still lose the crew account balance by trading, which is why the funding screen asks users to fund only what they want traded.'],
     ]},

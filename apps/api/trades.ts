@@ -42,30 +42,43 @@ function fresh(card:Card,m:Snapshot){
  if(m.market!==card.market||!Number.isFinite(m.mark)||m.mark<=0||!Number.isFinite(m.atr)||m.atr<=0||!Number.isFinite(m.timestamp)||Date.now()-m.timestamp>10000||m.timestamp>Date.now()+1000)throw Error('Market data is stale');
  if(card.side==='long'?card.invalidationPx>=m.mark:card.invalidationPx<=m.mark)throw Error('Invalidation is on the wrong side');
 }
+async function tradingCosts(account:Crew['account'],week=weekStart()){
+ const [fees,fills,funding]=await Promise.all([info.userFees({user:account}),allFills(account,week),fundingPaid(account,week)]);
+ return {takerFee:Number(fees.userCrossRate),realizedLoss:fills.reduce((total,fill)=>total+Math.max(0,-Number(fill.closedPnl))+Number(fill.fee),funding)};
+}
+// Only indicative previews share historical costs. Signed admission always reads them again.
+function previewCosts(){
+ const entries=new Map<string,{at:number;value:ReturnType<typeof tradingCosts>}>();
+ return (account:Crew['account'])=>{
+  const now=Date.now(),week=weekStart(now),key=account+':'+week,previous=entries.get(key);
+  if(previous&&now-previous.at<60000)return previous.value;
+  const value=tradingCosts(account,week).catch(error=>{if(entries.get(key)?.value===value)entries.delete(key);throw error;});
+  entries.set(key,{at:now,value});
+  if(entries.size>200)entries.delete(entries.keys().next().value!);
+  return value;
+ };
+}
 /** Mirror the execution engines' sizing inputs, including adverse entry prices and weekly costs. */
-export async function previewTrade(db:Sql,c:Crew,card:Card,m:Snapshot,paper:PaperAccount|null){
+export async function previewTrade(db:Sql,c:Crew,card:Card,m:Snapshot,paper:PaperAccount|null,costs:typeof tradingCosts=tradingCosts){
  fresh(card,m);
  if(paper){
   if(paper.positions.some(p=>p.market===card.market))throw Error('A paper position is already open in this market');
-  const recent=(await db.query<{n:string}>("SELECT count(*)::text n FROM paper_events WHERE crew_id=$1 AND kind='entry' AND body->>'market'=$2 AND body->>'side'=$3 AND created_at>$4",[c.id,card.market,card.side,Date.now()-86400000])).rows[0];
-  if(Number(recent.n)>=2)throw Error('Daily entry limit for this market and side');
   return sizeTrade({policy:c.policy,card,market:{...m,mark:m.mark*(card.side==='long'?1+PAPER_SLIPPAGE:1-PAPER_SLIPPAGE)},freeMargin:totals(paper).available,realizedLoss:paper.week===weekStart()?paper.realizedLoss:0,openRisk:paper.positions.reduce((n,p)=>n+p.risk,0),positions:paper.positions.length,herdNotional:0,takerFee:PAPER_FEE,builderFee:PAPER_SLIPPAGE});
  }
  await requireAccess(db,c.owner);
- const [account,fees,fills,funding,states,others,identity]=await Promise.all([accountState(c.account),info.userFees({user:c.account}),allFills(c.account,weekStart()),fundingPaid(c.account,weekStart()),db.query<{body:{state:PositionState;signature:Hex}}>('SELECT body FROM positions WHERE crew_id=$1',[c.id]),db.query<{body:{state:PositionState}}>('SELECT body FROM positions WHERE market=$1',[card.market]),db.query<{signer:Hex}>('SELECT signer FROM identities WHERE crew_id=$1',[c.id])]);
+ const [account,cost,states,others,identity]=await Promise.all([accountState(c.account),costs(c.account),db.query<{body:{state:PositionState;signature:Hex}}>('SELECT body FROM positions WHERE crew_id=$1',[c.id]),db.query<{body:{state:PositionState}}>('SELECT body FROM positions WHERE market=$1',[card.market]),db.query<{signer:Hex}>('SELECT signer FROM identities WHERE crew_id=$1',[c.id])]);
  for(const row of states.rows)if(!identity.rows[0]||!await verifyMessage({address:identity.rows[0].signer,message:{raw:hash(row.body.state)},signature:row.body.signature}))throw Error('Position state signature failed');
  const positions=states.rows.map(p=>p.body.state);
  if(Number(account.marginSummary.accountValue)>c.policy.maxAccountValue)throw Error('Account value exceeds signed funding cap');
  if(account.assetPositions.some(a=>+a.position.szi!==0&&!positions.some(p=>p.market===a.position.coin)))throw Error('An existing position needs to be reconciled first');
  if(positions.some(p=>p.market===card.market))throw Error('A position is already open in this market');
  if((await db.query('SELECT digest FROM slips WHERE crew_id=$1 AND ack IS NULL LIMIT 1',[c.id])).rows.length)throw Error('Wait for the previous order to be confirmed');
- const recent=(await db.query<{n:string}>("SELECT count(*)::text n FROM slips WHERE crew_id=$1 AND body->>'kind'='ENTRY' AND body->'order'->>'market'=$2 AND (body->'order'->>'b')::boolean=$3 AND created_at>$4",[c.id,card.market,card.side==='long',Date.now()-86400000])).rows[0];
- if(Number(recent.n)>=2)throw Error('Daily entry limit for this market and side');
- const sizing=sizeTrade({policy:c.policy,card,market:{...m,mark:m.mark*(card.side==='long'?1.005:.995)},freeMargin:Number(account.withdrawable),realizedLoss:fills.reduce((n,f)=>n+Math.max(0,-Number(f.closedPnl))+Number(f.fee),0)+funding,openRisk:positions.reduce((n,p)=>n+Math.max(0,(p.side==='long'?p.entry-p.stop:p.stop-p.entry)*p.size)+.002*p.size*p.entry,0),positions:positions.length,herdNotional:others.rows.reduce((n,p)=>n+p.body.state.size*m.mark,0),takerFee:Number(fees.userCrossRate),builderFee:config.BUILDER_ADDRESS?.0003:0});
+ const sizing=sizeTrade({policy:c.policy,card,market:{...m,mark:m.mark*(card.side==='long'?1.005:.995)},freeMargin:Number(account.withdrawable),realizedLoss:cost.realizedLoss,openRisk:positions.reduce((n,p)=>n+Math.max(0,(p.side==='long'?p.entry-p.stop:p.stop-p.entry)*p.size)+.002*p.size*p.entry,0),positions:positions.length,herdNotional:others.rows.reduce((n,p)=>n+p.body.state.size*m.mark,0),takerFee:cost.takerFee,builderFee:config.BUILDER_ADDRESS?.0003:0});
  if(sizing.notional>25000)throw Error('Order exceeds the $25,000 per-entry execution limit');return sizing;
 }
 /** Register session-owned trade admission, sizing and status reads under the global API rate limit. */
 export function registerTrades(app:FastifyInstance,db:Database,owned:(req:FastifyRequest,id:string)=>Promise<Crew>){
+ const costs=previewCosts();
  app.get<{Params:{id:string}}>('/api/crews/:id/trades/preview',async req=>{
   const c=await owned(req,req.params.id),q=z.strictObject({market:Policy.shape.markets.element,side:Card.shape.side,stop:z.coerce.number().positive().optional()}).parse(req.query),paper=await readPaper(db,c.id),mode:TradeMode=paper?'paper':'live';
   if(!c.policy.markets.includes(q.market))throw Error('Choose a market in this crew’s policy');
@@ -79,7 +92,7 @@ export function registerTrades(app:FastifyInstance,db:Database,owned:(req:Fastif
    else if(!paper&&(config.CARD_SIGNER_ADDRESS||config.SIGNER_MODE==='phala')&&(!config.CARD_SIGNER_ADDRESS||!config.CARD_SIGNING_KEY))throw Error('Trade signing is not configured on this server');
    await pending(db,c.id);
    if(!(await markets()).some(m=>m.name===q.market))throw Error('This market is currently unavailable');
-   const sizing=await previewTrade(db,c,card,m,paper);
+   const sizing=await previewTrade(db,c,card,m,paper,costs);
    if(!minimum)return {...context,ok:true,sizing};
    const book=await info.l2Book({coin:'HYPE'});
    const ask=book?.levels[1][0];

@@ -30,8 +30,9 @@ const get=(path:string)=>app.inject({url:'/api/crews/'+c.id+'/trades'+path,cooki
 const post=(payload:Record<string,unknown>)=>app.inject({method:'POST',url:'/api/crews/'+c.id+'/trades',headers,cookies,payload});
 async function signed(changes:Partial<Omit<OwnerTrade,'signature'>>={},mode:'live'|'paper'='live',signer=wallet){const body={card,nonce:crypto.randomUUID(),issuedAt:Date.now(),...changes};return {...body,signature:await signer.signMessage({message:ownerTradeMessage(c.id,hash(c.policy),mode,body)})};}
 async function paper(){await db.query('UPDATE crews SET paused=true');c.paused=true;const a={...initialPaper(),strategyVersion:PAPER_REVIEW_VERSION,running:true,nextScan:{trend:Date.now()+600000,crowding:Date.now()+600000,levels:Date.now()+600000}};await db.query('INSERT INTO paper_accounts VALUES($1,$2)',[c.id,JSON.stringify(a)]);return a;}
-beforeAll(async()=>{db=await new Database('memory').init();app=await createServer(db);});
+beforeAll(async()=>{db=await new Database('memory').init();});
 beforeEach(async()=>{
+ app=await createServer(db);
  Object.assign(config,{...original,NODE_ENV:'test',LIVE_TRADING_ENABLED:'true',SIGNER_MODE:'phala',CARD_SIGNING_KEY:cardKey,CARD_SIGNER_ADDRESS:cardSigner.address,BUILDER_ADDRESS:undefined});
  for(const table of ['heartbeats','owner_trade_nonces','paper_events','paper_accounts','cards','controls','positions','slips','identities','events','sessions','crews'])await db.query('DELETE FROM '+table);
  c=await crew();c.paused=false;
@@ -43,8 +44,8 @@ beforeEach(async()=>{
  vi.spyOn(venue,'accountState').mockResolvedValue({marginSummary:{accountValue:'500'},withdrawable:'400',assetPositions:[]} as any);
  vi.spyOn(venue.info,'userFees').mockResolvedValue({userCrossRate:'0.00045'} as any);vi.spyOn(venue,'allFills').mockResolvedValue([]);vi.spyOn(venue,'fundingPaid').mockResolvedValue(0);
 });
-afterEach(()=>{vi.restoreAllMocks();Object.assign(config,original);});
-afterAll(async()=>{await app.close();await db.close();});
+afterEach(async()=>{await app.close();vi.restoreAllMocks();Object.assign(config,original);});
+afterAll(async()=>{await db.close();});
 it('requires an owner session and rejects another owner and foreign origins',async()=>{
  expect((await app.inject({url:'/api/crews/'+c.id+'/trades/preview?market=BTC&side=long'})).statusCode).toBe(401);
  await db.query('UPDATE sessions SET owner=$1',[other.address.toLowerCase()]);expect((await get('/preview?market=BTC&side=long')).statusCode).toBe(404);
@@ -80,6 +81,16 @@ it('blocks pending scout cards and refuses a missing or mismatched attestation k
  config.CARD_SIGNING_KEY=undefined;expect((await post(await signed())).json().error).toMatch(/switches on shortly/);config.CARD_SIGNING_KEY=generatePrivateKey();expect((await post(await signed())).json().error).toMatch(/switches on shortly/);config.CARD_SIGNING_KEY=cardKey;
  await db.query("INSERT INTO cards(id,crew_id,body,lens,evidence,verdict,status,created_at,updated_at) VALUES('pending',$1,'{}','trend','{}','{}','SENDING',$2,$2)",[c.id,Date.now()]);expect((await post(await signed())).statusCode).toBe(409);expect((await get('/preview?market=BTC&side=long')).json()).toMatchObject({ok:false,reason:'Wait for the current trade to finish'});
 });
+it('shares historical costs across previews and rechecks them for signed admission',async()=>{
+ const preview=()=>get('/preview?market=BTC&side=long&stop=59400');
+ expect((await preview()).json().ok).toBe(true);
+ expect((await preview()).json().ok).toBe(true);
+ expect(venue.fundingPaid).toHaveBeenCalledTimes(1);
+ expect(venue.accountState).toHaveBeenCalledTimes(2);
+ vi.mocked(venue.fundingPaid).mockResolvedValue(100);
+ expect((await post(await signed())).json().error).toMatch(/Weekly risk budget/);
+ expect(venue.fundingPaid).toHaveBeenCalledTimes(2);
+});
 it('matches live sizing with signed positions, paid funding, losing fills, fees, herd exposure and adverse entry price',async()=>{
  const p:PositionState={market:'ETH',side:'short',entry:2000,stop:2020,tp:1940,size:.2,extreme:2000,openedAt:Date.now(),horizonH:24,entryDigest:ZERO,lastModify:0,fundingStart:0,fundingPaid:0,risk:4};
  await db.query('INSERT INTO identities VALUES($1,$2,$2,\'{}\',0,$3,$4)',[c.id,wallet.address.toLowerCase(),ZERO,Date.now()]);await db.query('INSERT INTO positions VALUES($1,$2,$3)',[c.id,'ETH',JSON.stringify({state:p,signature:await wallet.signMessage({message:{raw:hash(p)}})})]);
@@ -88,8 +99,10 @@ it('matches live sizing with signed positions, paid funding, losing fills, fees,
  const response=(await get('/preview?market=BTC&side=long&stop=59400')).json();expect(response.ok).toBe(true);
  expect(response.sizing).toEqual(sizeTrade({policy:c.policy,card,market:{...quote(),mark:60000*1.005},freeMargin:400,realizedLoss:13.5,openRisk:4.8,positions:1,herdNotional:18000,takerFee:.00045,builderFee:.0003}));
 });
-it('reports depleted budget, invalid position signatures, small margin and stale prices as readable preview failures',async()=>{
+it('reports depleted budget as a readable preview failure',async()=>{
  vi.mocked(venue.fundingPaid).mockResolvedValue(100);expect((await get('/preview?market=BTC&side=long&stop=59400')).json()).toMatchObject({ok:false,reason:'Weekly risk budget is used up'});
+});
+it('reports invalid position signatures, small margin and stale prices as readable preview failures',async()=>{
  vi.mocked(venue.fundingPaid).mockResolvedValue(0);vi.mocked(venue.accountState).mockResolvedValue({marginSummary:{accountValue:'1'},withdrawable:'1',assetPositions:[]} as any);expect((await get('/preview?market=BTC&side=long')).json().reason).toMatch(/too small/);
  vi.mocked(venue.snapshot).mockResolvedValue({...quote(),timestamp:Date.now()-20000});expect((await get('/preview?market=BTC&side=long')).json().reason).toMatch(/out of date/);
  vi.mocked(venue.snapshot).mockImplementation(async()=>quote());await db.query('INSERT INTO positions VALUES($1,\'ETH\',$2)',[c.id,JSON.stringify({state:{market:'ETH'},signature:'0x'})]);expect((await get('/preview?market=BTC&side=long')).json().reason).toMatch(/signature/);
@@ -100,10 +113,13 @@ it('uses the paper engine fee, slippage, weekly rollover and free margin exactly
  expect(r.sizing).toEqual(sizeTrade({policy:c.policy,card,market:{...quote(),mark:60000*(1+PAPER_SLIPPAGE)},freeMargin:totals(a).available,realizedLoss:0,openRisk:0,positions:0,herdNotional:0,takerFee:PAPER_FEE,builderFee:PAPER_SLIPPAGE}));
  const fill=openPaper(a,c,card,quote(),ZERO);expect(fill.size).toBe(r.sizing.size);expect(fill.stop).toBe(r.sizing.stop);expect(fill.tp).toBe(r.sizing.tp);
 });
-it('executes queued owner cards through the paper worker without AI calls or live slips, once only',async()=>{
- await paper();const r=await post(await signed({},'paper'));expect(r.statusCode).toBe(200);
+it('executes a fresh paper entry after two same-day entries and consumes it once',async()=>{
+ await paper();
+ await db.query("INSERT INTO paper_events(crew_id,kind,body,created_at) SELECT $1,'entry',$2::jsonb,$3::double precision-i FROM generate_series(1,2) i",[c.id,JSON.stringify({market:card.market,side:card.side}),Date.now()]);
+ expect((await get('/preview?market=BTC&side=long')).json().ok).toBe(true);
+ const r=await post(await signed({},'paper'));expect(r.statusCode).toBe(200);
  const analyst=vi.fn(),engine=new PaperEngine(db,async()=>({...quote(),hourly:[]}),analyst);await engine.tick(c);await engine.drain();await engine.tick(c);await engine.drain();
- expect((await get('/'+r.json().id)).json().status).toBe('FILLED');expect((await readPaper(db,c.id))?.positions).toHaveLength(1);expect((await db.query("SELECT * FROM paper_events WHERE kind='entry'")).rows).toHaveLength(1);expect((await db.query('SELECT * FROM slips')).rows).toHaveLength(0);expect(analyst).not.toHaveBeenCalled();
+ expect((await get('/'+r.json().id)).json().status).toBe('FILLED');expect((await readPaper(db,c.id))?.positions).toHaveLength(1);expect((await db.query("SELECT * FROM paper_events WHERE kind='entry'")).rows).toHaveLength(3);expect((await db.query('SELECT * FROM slips')).rows).toHaveLength(0);expect(analyst).not.toHaveBeenCalled();
 });
 it('rejects paper execution if paused or resumed after admission, or if the card was altered',async()=>{
  const a=await paper();const r=await post(await signed({},'paper'));a.revision++;await savePaper(db,c.id,a);await executeOwnerPaperTrade(db,c,async()=>quote());expect((await get('/'+r.json().id)).json().status).toBe('REJECTED');
@@ -158,9 +174,14 @@ it('rounds up to the minimum lot and refuses a larger quantity, a higher limit o
  expect(()=>boundHypeBuy({...sizing,size:.16},m,buy)).toThrow(/limits/);
 });
 it.each(['BTC','HYPE'])('routes the signed %s entry and both bracket orders through the signer',async coin=>{
+ const signer=new Signer(db);Object.assign(signer,{slipKey:wallet,measurement:LOCAL_MEASUREMENT,rootContract:LOCAL_ROOT,local:true});vi.spyOn(signer as any,'key').mockResolvedValue(wallet);
  let body=await signed();
  if(coin==='HYPE'){
   await enableMinimumOrder();
+  for(let attempt=0;attempt<2;attempt++){
+   const slip=await signer['journal'](c,'ENTRY',{market:coin,b:true,p:'62.5',s:'0.16'});
+   await signer['acknowledge'](slip,{status:'iocCancelRejected'});
+  }
   const preview=(await get('/preview?market=HYPE&side=long')).json();expect(preview).toMatchObject({ok:true,minimumBuy:{quantity:'0.16',maxPrice:'62.5'}});
   body=await signed({card:{...card,market:coin,invalidationPx:61,minimumBuy:preview.minimumBuy}});
  }
@@ -176,8 +197,8 @@ it.each(['BTC','HYPE'])('routes the signed %s entry and both bracket orders thro
  vi.mocked(venue.allFills).mockImplementation(async()=>fills);
  vi.spyOn(venue.info,'extraAgents').mockResolvedValue([{address:wallet.address}] as any);vi.spyOn(venue.info,'meta').mockResolvedValue({universe:[{name:coin}]} as any);vi.spyOn(venue.info,'frontendOpenOrders').mockImplementation(async()=>orders.slice(1).map((o,i)=>({coin,oid:i+2,side:o.b?'B':'A',sz:o.s,origSz:o.s,triggerPx:o.t.trigger.triggerPx,timestamp:Date.now(),reduceOnly:o.r,isTrigger:true,isPositionTpsl:false,orderType:o.t.trigger.tpsl==='sl'?'Stop Market':'Take Profit Market'})) as any);
  const exchange={updateLeverage:vi.fn(async()=>({status:'ok'})),order:vi.fn(async(args:any)=>{orders=args.orders;filled=true;fills.push({oid:1,tid:1,coin,time:Date.now(),startPosition:'0',side:'B',sz:orders[0].s,closedPnl:'0',fee:'.01'});return {status:'ok',response:{type:'order',data:{statuses:[{filled:{oid:1,totalSz:orders[0].s,avgPx:coin==='HYPE'?'62.5':'60000'}},{resting:{oid:2}},{resting:{oid:3}}]}}};})};
- const signer=new Signer(db);Object.assign(signer,{slipKey:wallet,measurement:LOCAL_MEASUREMENT,rootContract:LOCAL_ROOT,local:true});vi.spyOn(signer as any,'key').mockResolvedValue(wallet);vi.spyOn(signer as any,'client').mockResolvedValue(exchange);(signer as any).entryTimes.set(id,0);await signer.enter(c);
+ vi.spyOn(signer as any,'client').mockResolvedValue(exchange);(signer as any).entryTimes.set(id,0);await signer.enter(c);
  expect((await get('/'+id)).json().status).toBe('FILLED');expect(exchange.order).toHaveBeenCalledOnce();expect(orders.map(o=>o.r)).toEqual([false,true,true]);expect(orders.slice(1).map(o=>o.t.trigger.tpsl)).toEqual(['tp','sl']);expect(exchange.order.mock.calls[0][0].grouping).toBe('normalTpsl');
  if(coin==='HYPE'){expect(orders[0]).toMatchObject({s:'0.16',p:'62.5',b:true});expect(orders.slice(1).map(o=>o.s)).toEqual(['0.16','0.16']);}
- const slips=(await db.query<any>('SELECT * FROM slips ORDER BY seq')).rows;expect(slips.map(s=>s.body.kind)).toEqual(['CONTROL','LEVERAGE','ENTRY','TP','SL']);expect(await verifyChain(slips)).toBe(true);
+ const slips=(await db.query<any>('SELECT * FROM slips ORDER BY seq')).rows;expect(slips.map(s=>s.body.kind)).toEqual([...(coin==='HYPE'?['ENTRY','ENTRY']:[]),'CONTROL','LEVERAGE','ENTRY','TP','SL']);expect(await verifyChain(slips)).toBe(true);
 });

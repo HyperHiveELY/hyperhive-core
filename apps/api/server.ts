@@ -2,6 +2,7 @@ import {registerCrewModels} from './crew-models.js';
 import {registerTelegramPosts} from './telegram-posts.js';
 import {registerDecisions} from './decisions.js';
 import {registerCrewDraft} from './crew-draft.js';
+import {registerCrewUnlock,Sealed,storeSeal} from './crew-unlock.js';
 import {CONTRACT_CHAIN_ID} from '../../packages/core/chain.js';
 import {assertProductionConfig} from '../../packages/core/production.js';
 import {runtimeHealth} from '../../packages/core/runtime-health.js';
@@ -89,6 +90,7 @@ export async function createServer(db:Database){
   registerDecisions(app,db);
   registerCrewDraft(app,db,owner);
   registerHiveLock(app,owner);
+  registerCrewUnlock(app,db,crew);
   /** Report execution prerequisites and return 503 when required services are unavailable. */
   app.get('/api/ready',async(_req,reply)=>{try{const status=await runtimeHealth(db);return reply.code(status.ok?200:503).send(status);}catch{return reply.code(503).send({ok:false,checks:[{id:'database',ok:false}]});}});
   /** Report API process liveness for the container health check. */
@@ -132,7 +134,9 @@ export async function createServer(db:Database){
   app.get('/api/crews',async(req)=>({crews:(await db.query<Crew>('SELECT * FROM crews WHERE owner=$1 ORDER BY created_at',[await owner(req)])).rows}));
   /** Validate owner, signature, origin, eligible markets and plan limits before enrollment. */
   app.post('/api/crews',async(req)=>{
-    const who=await owner(req);await requireAccess(db,who);const {policy,signature}=z.strictObject({policy:Policy,signature:Signature}).parse(req.body);
+    const who=await owner(req);await requireAccess(db,who);const {policy,signature,sealed,startAmount}=z.strictObject({policy:Policy,signature:Signature,sealed:Sealed.optional(),startAmount:z.number().positive().max(1000000).optional()}).parse(req.body);
+    // The start card's amount is only a funding suggestion. It stays outside the signed policy and within its account limit.
+    if(startAmount!==undefined&&startAmount>policy.maxAccountValue)throw Error('Starting amount is above the account limit');
     if(policy.owner!==who||policy.origin!==config.PUBLIC_ORIGIN||!await verifyPolicy(policy,signature))throw Error('Trading policy signature invalid');
     if(policy.plan==='crew'&&policy.markets.length>10)throw Error('A 3-scout crew can trade up to 10 markets');
     const crewLimit=policy.plan==='pro'?await crewLimitFor(who):0;
@@ -141,7 +145,9 @@ export async function createServer(db:Database){
      await tx.query('SELECT token FROM sessions WHERE owner=$1 ORDER BY token FOR UPDATE',[who]);
      const count=(await tx.query<{n:string}>("SELECT count(*)::text n FROM crews WHERE owner=$1 AND policy->>'plan'='pro'",[who])).rows[0];
      if(policy.plan==='pro'&&Number(count.n)>=crewLimit)throw Error('Your wallet has reached its 5-scout crew limit.');
-     await tx.query('INSERT INTO crews(id,owner,account,policy,signature,created_at) VALUES($1,$2,$3,$4,$5,$6)',[policy.crewId,who,policy.account,JSON.stringify(policy),signature,Date.now()]);
+     await tx.query('INSERT INTO crews(id,owner,account,policy,signature,created_at,start_amount) VALUES($1,$2,$3,$4,$5,$6,$7)',[policy.crewId,who,policy.account,JSON.stringify(policy),signature,Date.now(),startAmount??null]);
+     // Saving the wallet-sealed key in the same transaction means a crew never exists without its unlock copy.
+     if(sealed){if(sealed.issuedAt!==policy.issuedAt)throw Error('Wallet unlock does not match this policy');await storeSeal(tx,{id:policy.crewId,owner:who,account:policy.account},sealed);}
     });return {id:policy.crewId};
   });
   /** Read owned crew detail including venue state, journal, budget and readiness. */

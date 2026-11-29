@@ -19,44 +19,48 @@ export function readTradeIntent():TradeIntent|null{
 }
 export function saveTradeIntent(intent:TradeIntent|null){try{if(intent)sessionStorage.setItem(INTENT_KEY,JSON.stringify(intent));else sessionStorage.removeItem(INTENT_KEY);}catch{}}
 type Preview={ok:boolean;reason?:string;mode:TradeMode;mark:number;atr:number;suggestedStop:number;checkedAt:number;policyHash:string;minimumBuy?:MinimumBuy;sizing?:Sizing};
+const quoteCooldown='The exchange is limiting quotes. Your ticket will refresh automatically.';
 type Status={id:string;status:string;reason?:string|null;mode?:TradeMode};
 type Props={api:Api;owner:string;crews:Crew[];selected:string;intent:TradeIntent;onClose:()=>void;onWallet:(intent:TradeIntent)=>void;onCreate:(intent:TradeIntent)=>void;onSetup:(intent:TradeIntent)=>void;onCrew:(id:string)=>void};
 const dollars=(n:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:n<1?6:2}).format(n);
 const labels:Record<string,string>={AWAITING_ATTESTATION:'Pending',READY:'Pending',SENDING:'Sent',FILLED:'Filled',UNFILLED:'Not filled',REJECTED:'Rejected',EXPIRED:'Expired',KILLED:'Rejected'};
 export function TradeBuilder(p:Props){
- const initial=p.crews.find(c=>c.id===p.intent.crewId)??p.crews.find(c=>c.id===p.selected&&(!p.intent.market||c.policy.markets.includes(p.intent.market)))??p.crews.find(c=>p.intent.market&&c.policy.markets.includes(p.intent.market))??p.crews[0];
- const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??initial?.policy.markets[0]??''),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[submissionError,setSubmissionError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
+ const initial=p.crews.find(c=>c.id===p.intent.crewId)??p.crews.find(c=>c.id===p.selected)??p.crews.find(c=>p.intent.market&&c.policy.markets.includes(p.intent.market))??p.crews[0];
+ const [crewId,setCrewId]=useState(initial?.id??''),[market,setMarket]=useState(p.intent.market??(initial?.policy.markets.length===1?initial.policy.markets[0]:'')),[side,setSide]=useState<'long'|'short'>(p.intent.side??'long'),[stop,setStop]=useState(p.intent.stop??''),[horizon,setHorizon]=useState(p.intent.horizonH??24),[preview,setPreview]=useState<Preview|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[submissionError,setSubmissionError]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState<Status|null>(null),[retry,setRetry]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),request=useRef<{crewId:string;body:OwnerTrade}|null>(null),crew=p.crews.find(c=>c.id===crewId);
+ const policyHash=crew?hash(crew.policy):'';
+ const allowed=Boolean(crew?.policy.markets.includes(market));
+ const effectiveStop=stop||(preview?.ok&&preview.suggestedStop>0?String(preview.suggestedStop):'');
  const intent=():TradeIntent=>({crewId,market,side,stop,horizonH:horizon});
- useEffect(()=>{if(!crew&&initial){setCrewId(initial.id);if(!market)setMarket(initial.policy.markets[0]);}},[crew,initial,market]);
+ useEffect(()=>{if(!crew&&initial){setCrewId(initial.id);if(!market&&initial.policy.markets.length===1)setMarket(initial.policy.markets[0]);}},[crew,initial,market]);
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.showModal();const url=new URL(location.href);for(const key of ['trade','side','stop'])url.searchParams.delete(key);history.replaceState(history.state,'',url.pathname+url.search+url.hash);return()=>previous?.focus();},[]);
  useEffect(()=>{saveTradeIntent({crewId,market,side,stop,horizonH:horizon});},[crewId,market,side,stop,horizon]);
  useEffect(()=>{
   if(busy||sent||request.current)return;
-  setPreview(null);setError('');if(!p.owner||!crew||!crew.policy.markets.includes(market))return;
+  setPreview(null);setError('');if(!p.owner||!crewId||!allowed)return;
   if(stop!==''&&(!Number.isFinite(Number(stop))||Number(stop)<=0)){setError('Enter a price above zero');return;}
   let cancelled=false,timer:ReturnType<typeof setTimeout>,delay=6000;
   setLoading(true);
   const update=async()=>{
    if(!document.hidden){
     try{
-     const result:Preview=await p.api(`/crews/${crew.id}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{})})}`);
+     const result:Preview=await p.api(`/crews/${crewId}/trades/preview?${new URLSearchParams({market,side,...(stop?{stop}:{})})}`);
      if(cancelled)return;
      const limited=/\b429\b/.test(result.reason??'');
      delay=limited?Math.min(delay*2,60000):6000;
-     setPreview(result);setError('');
-     if(!stop&&result.ok&&Number.isFinite(result.suggestedStop)&&result.suggestedStop>0)setStop(String(Number(result.suggestedStop.toPrecision(8))));
+     setPreview(limited?null:result);setError(limited?quoteCooldown:'');
     }catch(e){
      if(cancelled)return;
      const err=e as Error&{status?:number};
-     delay=err.status===429||/\b429\b/.test(err.message)?Math.min(delay*2,60000):6000;
-     setPreview(null);setError(err.message);
+     const limited=err.status===429||/\b429\b/.test(err.message);
+     delay=limited?Math.min(delay*2,60000):6000;
+     setPreview(null);setError(limited?quoteCooldown:err.message);
     }finally{if(!cancelled)setLoading(false);}
    }
    if(!cancelled)timer=setTimeout(update,delay);
   };
   timer=setTimeout(update,250);return()=>{cancelled=true;clearTimeout(timer);};
- },[p.api,p.owner,crew,market,side,stop,sent?.id,retry,busy]);
+ },[p.api,p.owner,crewId,policyHash,allowed,market,side,stop,sent?.id,retry,busy]);
  useEffect(()=>{
   if(!sent||!['AWAITING_ATTESTATION','READY','SENDING'].includes(sent.status))return;let cancelled=false;
   const update=async()=>{try{const result:Status=await p.api(`/crews/${crewId}/trades/${sent.id}`);if(!cancelled){setSent(current=>({...current,...result}));setError('');}}catch(e){if(!cancelled)setError('Status is unavailable. '+(e as Error).message);}};
@@ -71,7 +75,7 @@ export function TradeBuilder(p:Props){
    if(hash(crew.policy)!==preview.policyHash)throw Error('Crew settings changed. Refresh the trade');
    if(Date.now()-preview.checkedAt>10000)throw Error('Prices are out of date. Wait for a fresh preview');
    const {address,client}=await connect();if(address.toLowerCase()!==p.owner.toLowerCase())throw Error('Connect the wallet that owns this crew');
-   const body={card:{market,side,invalidationPx:Number(stop),horizonH:horizon,why:'Placed by you',...(preview.minimumBuy?{minimumBuy:preview.minimumBuy}:{})},nonce:crypto.randomUUID(),issuedAt:Date.now()};
+   const body={card:{market,side,invalidationPx:Number(effectiveStop),horizonH:horizon,why:'Placed by you',...(preview.minimumBuy?{minimumBuy:preview.minimumBuy}:{})},nonce:crypto.randomUUID(),issuedAt:Date.now()};
    const signature=await client.signMessage({message:ownerTradeMessage(crew.id,hash(crew.policy),preview.mode,body)});
    request.current={crewId:crew.id,body:{...body,signature}};
    const result:Status=await p.api(`/crews/${request.current.crewId}/trades`,request.current.body);setSent(result);saveTradeIntent(null);
@@ -96,12 +100,12 @@ export function TradeBuilder(p:Props){
   </>:<form onSubmit={e=>{e.preventDefault();void place();}}>
    {submissionError&&<p role="alert" className="negative">{uiText(submissionError)}</p>}
    <fieldset disabled={busy||Boolean(request.current)}>
-    {p.crews.length>1?<label>{uiText("Crew")}<select value={crewId} onChange={e=>{change();setCrewId(e.target.value);const next=p.crews.find(c=>c.id===e.target.value);if(next&&!next.policy.markets.includes(market)){setMarket(next.policy.markets[0]);setStop('');}}}>{p.crews.map(c=><option key={c.id} value={c.id}>{c.policy.name}</option>)}</select></label>:<p className="trade-builder-crew">{crew?.policy.name}</p>}
+    {p.crews.length>1?<label>{uiText("Crew")}<select value={crewId} onChange={e=>{change();setCrewId(e.target.value);const next=p.crews.find(c=>c.id===e.target.value);if(next&&!next.policy.markets.includes(market)){setMarket('');setStop('');}}}>{p.crews.map(c=><option key={c.id} value={c.id}>{c.policy.name}</option>)}</select></label>:<p className="trade-builder-crew">{crew?.policy.name}</p>}
     {valid&&crew?.policy.markets.length===1?<p className="trade-builder-crew">{uiText("Market")} · {market}</p>:<label>{uiText("Market")}<select value={valid?market:''} onChange={e=>{change();setMarket(e.target.value);setStop('');}}>{!valid&&<option value="">{uiText("Choose a market")}</option>}{crew?.policy.markets.map(m=><option key={m}>{m}</option>)}</select></label>}
     {!valid&&<p role="status">{market?("" + String(market) + uiText(" is outside this crew’s markets. Choose another crew or market.")):uiText("Choose a market to continue.")}</p>}
     <div className="trade-builder-sides" role="group" aria-label={uiText("Trade direction")}>{(['long','short'] as const).map(value=><button key={value} type="button" aria-pressed={side===value} onClick={()=>{change();setSide(value);setStop('');}}>{value==='long'?uiText("↗ Long"):uiText("↘ Short")}</button>)}</div>
     <details className="trade-builder-adjust"><summary>{uiText("Trade settings")} · {horizon}{uiText("h")}</summary>
-    <label>{uiText("Where is this idea wrong?")}<div className="trade-builder-price"><span>$</span><input aria-label={uiText("Where is this idea wrong? Price")} type="number" inputMode="decimal" step="any" min="0.00000001" required value={stop} onChange={e=>{change();setStop(e.target.value);}} placeholder={uiText("Fetching price…")}/></div><small>{preview?(uiText("Current price ") + String(dollars(preview.mark)) + uiText(". Your crew may move the stop farther away to allow for price swings.")):uiText("The suggested stop uses recent price swings.")}</small></label>
+    <label>{uiText("Where is this idea wrong?")}<div className="trade-builder-price"><span>$</span><input aria-label={uiText("Where is this idea wrong? Price")} type="number" inputMode="decimal" step="any" min="0.00000001" required value={effectiveStop} onChange={e=>{change();setStop(e.target.value);}} placeholder={uiText("Fetching price…")}/></div><small>{preview?(uiText("Current price ") + String(dollars(preview.mark)) + uiText(". Your crew may move the stop farther away to allow for price swings.")):uiText("The suggested stop uses recent price swings.")}</small></label>
     <label>{uiText("How many hours?")}<input type="number" min="4" max="72" step="1" required value={horizon} onChange={e=>{request.current=null;setHorizon(Number(e.target.value));}}/></label>
     <div className="trade-builder-horizons" role="group" aria-label={uiText("Time horizon")}>{[4,24,72].map(hours=><button type="button" key={hours} aria-pressed={horizon===hours} onClick={()=>{request.current=null;setHorizon(hours);}}>{hours}{uiText("h")}</button>)}</div>
     </details>
@@ -111,8 +115,8 @@ export function TradeBuilder(p:Props){
    </div>
    <p className="trade-builder-disclaimer">{uiText("Not financial advice")}{preview?.mode==='paper'?uiText(" · Virtual funds only"):''}</p>
    {preview&&!preview.ok&&<button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onSetup(intent())}>{uiText("Open crew setup · keep this idea")}</button>}
-   <button className="primary trade-builder-submit" disabled={busy||Boolean(request.current)||loading||!valid||!preview?.ok||!s||!stop||horizon<4||horizon>72||!Number.isInteger(horizon)}>{busy?uiText("Waiting for wallet or network…"):uiText("Place trade")}</button>
-   {error&&<button className="trade-builder-retry" type="button" disabled={busy} onClick={()=>{setRetry(n=>n+1);}}>{uiText("Refresh preview")}</button>}
+   <button className="primary trade-builder-submit" disabled={busy||Boolean(request.current)||loading||!valid||!preview?.ok||!s||!effectiveStop||horizon<4||horizon>72||!Number.isInteger(horizon)}>{busy?uiText("Waiting for wallet or network…"):uiText("Place trade")}</button>
+   {error&&error!==quoteCooldown&&<button className="trade-builder-retry" type="button" disabled={busy} onClick={()=>{setRetry(n=>n+1);}}>{uiText("Refresh preview")}</button>}
    {request.current&&<button className="trade-builder-retry" type="button" disabled={busy} onClick={()=>void checkStatus()}>{uiText("Check trade status")}</button>}
    <button className="trade-builder-wallet" type="button" disabled={busy} onClick={()=>p.onWallet(intent())}>{uiText("Connect or unlock wallet")}</button>
   </form>}

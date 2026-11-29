@@ -18,8 +18,6 @@ export async function executeOwnerPaperTrade(db:Database,crew:Crew,quote:(market
    if(row.id!==hash({crew:crew.id,body:row.body,now:row.created_at})||row.verdict.verdict!=='PASS'||!await verifyOwnerTrade(current,'paper',OwnerTrade.parse({card,...row.body.authorization})))throw Error('Trade signature is invalid');
    if(Date.now()-row.created_at>900000)throw Error('Trade expired. Place a new trade');
    if(card.side==='long'?card.invalidationPx>=m.mark:card.invalidationPx<=m.mark)throw Error('Invalidation is on the wrong side');
-   const recent=(await tx.query<{n:string}>("SELECT count(*)::text n FROM paper_events WHERE crew_id=$1 AND kind='entry' AND body->>'market'=$2 AND body->>'side'=$3 AND created_at>$4",[crew.id,card.market,card.side,Date.now()-86400000])).rows[0];
-   if(Number(recent.n)>=2)throw Error('Daily entry limit for this market and side');
    const fill=openPaper(a,current,card,m,row.id);
    await paperEvent(tx,crew.id,'entry',fill);
    await tx.query("UPDATE cards SET status='FILLED',updated_at=$2 WHERE id=$1",[row.id,Date.now()]);

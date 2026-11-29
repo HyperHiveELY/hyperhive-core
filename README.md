@@ -146,7 +146,7 @@ How to read the output: [VERIFY.md](VERIFY.md). What each test layer fakes and w
 
 ## Who can move your funds
 
-- **You.** Each crew account is created in your browser and its key never leaves it. Withdrawals need that key.
+- **You.** Each crew account is created in your browser and its key never leaves it unencrypted. HyperHive stores an encrypted copy that opens only with your owner wallet’s signature of that crew’s unlock message, so your wallet unlocks the crew on any device. A password backup file is optional. Withdrawals need that key.
 - **The signer** exposes only orders, cancels, modifies and leverage updates. Hyperliquid agent keys have broader powers if used outside this code. Withdrawals need the owner’s key. See [agent permissions and revocation](AGENT-PERMISSIONS.md).
 - **Stand down** stops new entries only. Stops, take-profits and exits keep running, and you can always close or withdraw on Hyperliquid yourself.
 

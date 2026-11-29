@@ -52,6 +52,7 @@ Every test file directly under `tests/` is listed below, grouped by layer. `—`
 | `api.test.ts` | Budget reservations only | — | — | Embedded SQL | Clock | Fastify request injection, sessions and validation; no listening server. |
 | `auto-exits.test.ts` | — | Mock snapshots, positions, orders and metadata | — | Embedded SQL | Clock and fixture timestamps | Exit plans, API authorization and rendered dashboard data. |
 | `crew-models.test.ts` | Mock catalog reads/HTTP, settings and inference | Fixture market | — | Embedded SQL | Clock | Model selection, price calculations, API ownership and accounting. |
+| `crew-unlock.test.ts` | — | — | — | Embedded SQL | Clock; fixed crew issue time | Real owner signatures, deterministic unlock message bound to the seal’s own issue time, double-signature check against a randomized signer, WebCrypto sealing on a private key copy, tamper and mismatch rejection, the write-once owner-only key-seal API that needs the crew key's proof and has no delete route, and React server rendering of the unlock dialog with `location` mocked. |
 | `dashboard.test.ts` | Stored card fixtures | Stored activity fixtures | — | Embedded SQL | Clock | Dashboard queries, aggregation and API responses. |
 | `funding-api.test.ts` | — | Mock account state and account role | — | Embedded SQL | Clock | Authenticated funding API and account ownership checks. |
 | `hive-drops.test.ts` | Settings mocked; no inference | — | Mock RPC balances, contract state and transaction data | Embedded SQL; one transaction failure injected | Date mocked in time cases | Eligibility, challenge state, issuance and replay handling. |
@@ -67,6 +68,7 @@ Every test file directly under `tests/` is listed below, grouped by layer. `—`
 | `policy-renewal.test.ts` | — | Mock venue state | — | Embedded SQL | Clock and expired-policy inputs | Real signed policy renewal and API checks. |
 | `ppq.test.ts` | Mock HTTP responses and errors | — | — | — | Real timeout machinery; injected timeout/errors | Provider request encoding, JSON parsing and no automatic retry after uncertain billing. |
 | `provider-boundaries.test.ts` | Mock fetch/errors | — | — | — | Timeout errors supplied directly | Provider error classification, redaction and format fallback. |
+| `quick-start.test.ts` | — | Mock market list | — | Embedded SQL | Clock | Start-card rules from one amount, the start amount stored with the crew within its limit, atomic crew and sealed-key creation with mismatch rollback, wallet unlock after a policy renewal, write-once seals, and server-rendered start card and setup states. |
 | `scan.test.ts` | Mock model catalog, credentials and inference | Mock market list/snapshots | — | Embedded SQL | Date and timers mocked in cache/budget cases | Scanner validation, shared reads, spend reservations and API behavior. |
 | `schedule.test.ts` | No inference | — | — | Embedded SQL | Input time | Atomic scan claims and cadence. |
 | `static-rate-limit.test.ts` | — | — | — | Embedded SQL | Clock | Fastify injection against static and API rate limits. |

@@ -9,7 +9,7 @@ import { ExchangeClient,InfoClient,HttpTransport } from '@nktkas/hyperliquid';
 import {formatPrice,formatSize} from '@nktkas/hyperliquid/utils';
 import {agentName} from '../../../packages/core/agent-name.js';
 import {orderResult} from '../../../packages/core/execution.js';
-import {createEncryptedWallet,decryptWallet,type WalletBackup} from './wallet-crypto.js';
+import {createEncryptedWallet,createEncryptedWalletKey,createWalletKey,decryptWallet,decryptWalletKey,encryptWalletKey,type WalletBackup} from './wallet-crypto.js';
 declare global {interface Window {ethereum?:any}}
 let ownerAccount:PrivateKeyAccount|null=null;
 let walletMode:'local'|'external'='local';
@@ -120,12 +120,18 @@ export async function emergencyClose(wallet:PrivateKeyAccount,crewId?:string){
   if((await info.frontendOpenOrders({user:wallet.address})).length)throw Error('Orders remain on the account. Retry recovery.');
 
 }
+/** Create a crew account, download its encrypted backup and return the raw key for sealing. The caller zeroes the key. */
 export async function newAccount(password:string){
-  const {account,backup}=await createEncryptedWallet(password,'crew');
-  download(`hyperhive-wallet-${account.address.slice(2,10)}.json`,backup);return account;
+  const {account,backup,key}=await createEncryptedWalletKey(password,'crew');
+  download(`hyperhive-wallet-${account.address.slice(2,10)}.json`,backup);return {account,key};
 }
+/** Create a crew account with no backup file. The key is sealed to the owner wallet instead. The caller zeroes the key. */
+export function newCrewKey(){return createWalletKey();}
+/** Download an optional encrypted backup for a crew key the caller holds. */
+export async function downloadCrewBackup(key:Uint8Array,password:string){const backup=await encryptWalletKey(key,password,'crew');download(`hyperhive-wallet-${backup.address.slice(2,10)}.json`,backup);}
+/** Decrypt a crew backup file and return the account and raw key for sealing. The caller zeroes the key. */
 export async function restoreAccount(file:File,password:string){
-  if(file.size>10000)throw Error('Invalid wallet backup');return decryptWallet(JSON.parse(await file.text()),password);
+  if(file.size>10000)throw Error('Invalid wallet backup');return decryptWalletKey(JSON.parse(await file.text()),password);
 }
 export function download(name:string,data:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export async function chainWallet(chainId:typeof CONTRACT_CHAIN_ID|8453|42161=CONTRACT_CHAIN_ID){

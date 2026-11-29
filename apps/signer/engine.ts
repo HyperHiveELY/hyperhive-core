@@ -473,8 +473,6 @@ export class Signer {
       const signed=config.CARD_SIGNER_ADDRESS&&await verifyCard(config.CARD_SIGNER_ADDRESS as Hex,row.attestation,{id:row.id,crewId:crew.id,body:row.body,verdict:row.verdict,createdAt:row.created_at});
       if(!signed){await recordCardStatus(this.db,row.id,'REJECTED','SIGNATURE_INVALID','Card is not signed by the configured card signer');await event(this.db,crew.id,'card_rejected','Unsigned or altered trade card refused');return;}
     }
-    const duplicates=(await this.db.query<{n:string}>("SELECT count(*)::text n FROM slips WHERE crew_id=$1 AND body->>'kind'='ENTRY' AND body->'order'->>'market'=$2 AND (body->'order'->>'b')::boolean=$3 AND created_at>$4",[crew.id,card.market,card.side==='long',Date.now()-86400000])).rows[0];
-    if(Number(duplicates.n)>=2){await recordCardStatus(this.db,row.id,'REJECTED','DAILY_ENTRY_LIMIT','Daily entry limit for this market and side');return;}
     if(!(await markets()).some(m=>m.name===card.market))throw Error('Market is outside the current entry universe');
     if(positions.some(p=>p.market===card.market)){await recordCardStatus(this.db,row.id,'REJECTED','POSITION_OPEN','Position already open');return;}
     if(!await this.registered(crew))return;

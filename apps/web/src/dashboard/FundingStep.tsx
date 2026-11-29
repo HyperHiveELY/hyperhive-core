@@ -5,6 +5,7 @@ import {ArrowRight,Layers} from '../ui/ProductIcons.js';
 import {useResource,type Api} from './ResearchPages.js';
 import {ElysiumFunding} from './ElysiumFunding.js';
 import {minimumTransfer,starterBridgeAmount,type FundingSnapshot} from './funding-plan.js';
+import {fundingTarget} from './quick-start.js';
 
 const format=(value:number)=>value.toLocaleString(getLanguage(),{maximumFractionDigits:6})+' USDC';
 type Props={api:Api;detail:any;busy:boolean;preview:boolean;onWallet:()=>void;onRefresh:()=>void};
@@ -37,7 +38,7 @@ export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
  const retry=useCallback(()=>setRevision(n=>n+1),[]);
  if(!snapshot)return <div className="funding-step" role="status"><h2>{uiText(error?'Balance unavailable':'Checking your crew balance…')}</h2>{error&&<><p>{uiText(error)}</p><button className="primary" onClick={retry}>{uiText('Try again')}</button></>}</div>;
  const plan=minimumTransfer(snapshot,crew);
- const bridgeAmount=starterBridgeAmount(snapshot,crew);
+ const target=fundingTarget(crew),bridgeAmount=starterBridgeAmount(snapshot,crew,target);
  return <section className="funding-step" aria-label={uiText('Fund your crew')}>
   <header className="funding-heading"><span className="funding-mark"><Layers size={22}/></span><div>
    <h2>{uiText(plan.transfer?'Fund your crew':'Trading balance ready')}</h2>
@@ -46,7 +47,7 @@ export function FundingStep({api,detail,busy,preview,onWallet,onRefresh}:Props){
   <div className="funding-main">
    {!plan.transfer&&<p className="funding-amount">{format(snapshot.equity)}</p>}
    {plan.transfer>0?<ElysiumFunding crew={crew.account} owner={crew.owner} amount={bridgeAmount} preview={preview} onWallet={onWallet} onRefresh={retry}
-    checkAmount={async()=>starterBridgeAmount(await api(path),crew)}/>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>}
+    checkAmount={async()=>starterBridgeAmount(await api(path),crew,target)}/>:<button className="primary" disabled={busy} onClick={onRefresh}>{uiText('Continue')}<ArrowRight size={16}/></button>}
   </div>
   <details className="funding-receipt"><summary>{uiText('Starting balance')}</summary>
    <dl><div><dt>{uiText('Crew minimum')}</dt><dd>{format(MIN_CREW_EQUITY_USDC)}</dd></div>

@@ -12,7 +12,7 @@ import {TradingLedger} from './trading/TradingLedger.js';
 import {selectedDetail,botControl,marketRelationship} from './trading/live-state.js';
 import './trading/live.css';
 
-type Props={markets:any[];data:DashboardData|null;detail:any;selected:string;onSelect:(id:string)=>void;onAction:(action:string,id:string)=>void;onOpen:(id:string)=>void;onCreate:()=>void;api:Api;busy:boolean;marketTime?:number;marketError?:string;onRefresh?:()=>void};
+type Props={initialMarket?:string|null;onChartMarket?:(coin:string|null)=>void;markets:any[];data:DashboardData|null;detail:any;selected:string;onSelect:(id:string)=>void;onAction:(action:string,id:string)=>void;onOpen:(id:string)=>void;onCreate:()=>void;api:Api;busy:boolean;marketTime?:number;marketError?:string;onRefresh?:()=>void};
 export function TradingDesk(p:Props){
  const [mode,setMode]=useState<'paper'|'mainnet'>('mainnet');
  useEffect(()=>{let current=true;if(p.selected)p.api('/crews/'+encodeURIComponent(p.selected)+'/paper').then(r=>{if(current)setMode(r.account?'paper':'mainnet');}).catch(()=>{});return()=>{current=false;};},[p.selected,p.api]);
@@ -22,7 +22,7 @@ export function TradingDesk(p:Props){
  const paperOnly=checks.some((c:any)=>c.id==='paper');
  const card=detail?.cards?.[0],activity=(p.data?.activity??[]).filter(item=>item.crewId===p.selected).slice(0,4);
  const action=(name:string)=>{if(crew&&!p.busy)p.onAction(name,crew.id);};
- if(mode==='paper')return <PaperDesk key={p.selected} selected={p.selected} crew={crew} bots={bots} onSelect={p.onSelect} api={p.api} onMainnet={()=>setMode('mainnet')} onCreate={p.onCreate}/>;
+ if(mode==='paper')return <PaperDesk initialMarket={p.initialMarket} onChartMarket={p.onChartMarket} key={p.selected} selected={p.selected} crew={crew} bots={bots} onSelect={p.onSelect} api={p.api} onMainnet={()=>setMode('mainnet')} onCreate={p.onCreate}/>;
  const inspector=<aside className="tu-bots" aria-label={uiText("Crew controls")}>
   <div className="tu-panelhead"><h2>{uiText("Your crews ")}<span>{p.data?bots.length:'—'}</span></h2>{p.onRefresh&&<button className="tu-icon" aria-label={uiText("Refresh crew account")} onClick={p.onRefresh} disabled={p.busy}><RefreshCw size={14}/></button>}</div>
   {bots.length>0&&<label className="tu-botselect"><CrewStack size={23}/><select aria-label={uiText("Selected crew")} value={p.selected} onChange={e=>p.onSelect(e.target.value)}>{!p.selected&&<option value="">{uiText("Select a crew")}</option>}{bots.map(b=><option key={b.crew.id} value={b.crew.id}>{b.crew.policy.name}</option>)}</select></label>}
@@ -40,7 +40,7 @@ export function TradingDesk(p:Props){
  return <div className="tu-root tu-live">
 
   {p.marketError&&<div className="tu-warning" role="status">{uiText("Crew market eligibility is unavailable. ")}{uiText(p.marketError)}</div>}
-  <MarketWorkspace inspector={inspector} toolbar={<TradingToolbar mode="mainnet" onMode={setMode} onCreate={p.onCreate} hasBots={bots.length>0} balance={p.data?money(total(bots,'equity')):'—'} enabled={p.data?bots.filter(b=>!b.crew.paused).length:undefined} count={p.data?bots.length:undefined}/>}>{(market,select)=>{const relation=marketRelationship(market,crew,p.markets,!!p.marketTime&&!p.marketError);return <>
+  <MarketWorkspace initialMarket={p.initialMarket} onChartMarket={p.onChartMarket} inspector={inspector} toolbar={<TradingToolbar mode="mainnet" onMode={setMode} onCreate={p.onCreate} hasBots={bots.length>0} balance={p.data?money(total(bots,'equity')):'—'} enabled={p.data?bots.filter(b=>!b.crew.paused).length:undefined} count={p.data?bots.length:undefined}/>}>{(market,select)=>{const relation=marketRelationship(market,crew,p.markets,!!p.marketTime&&!p.marketError);return <>
    <div className={'tu-marketrelationship '+(!relation.matches?'is-unmatched':'')}><ShieldCheck size={17}/><div><b>{uiText(relation.title)}</b><span>{uiText(relation.note)}</span></div>{crew&&market&&!relation.matches&&<button onClick={()=>select('Perps:'+crew.policy.markets[0])}>{uiText("View crew market")}<ArrowUpRight size={14}/></button>}</div>
    <TradingLedger key={p.selected||'none'} selected={p.selected} detail={detail} accountError={accountError} api={p.api} busy={p.busy} onAction={p.onAction} onOpen={p.onOpen}/>
   </>;}}</MarketWorkspace>

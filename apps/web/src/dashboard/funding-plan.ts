@@ -21,8 +21,10 @@ export function minimumTransfer(snapshot:FundingSnapshot,crew:{owner:string;acco
 }
 
 // A small buffer over the 12.50 one-times-leverage floor allows for order-size rounding.
-export function starterBridgeAmount(snapshot:FundingSnapshot,crew:Parameters<typeof minimumTransfer>[1]){
+// A start-card amount, when given, replaces that default target. It is clamped to the crew minimum and the signed limit.
+export function starterBridgeAmount(snapshot:FundingSnapshot,crew:Parameters<typeof minimumTransfer>[1],target=13){
  minimumTransfer(snapshot,crew);
+ const goal=Math.min(Math.max(Number.isFinite(target)?target:13,MIN_CREW_EQUITY_USDC),crew.policy.maxAccountValue);
  // Relay quotes venue activation in the source debit. Request only the net balance shortfall.
- return String(fundingPlan(snapshot,Math.min(13,crew.policy.maxAccountValue),crew.policy.maxAccountValue,false).topUp);
+ return String(fundingPlan(snapshot,goal,crew.policy.maxAccountValue,false).topUp);
 }

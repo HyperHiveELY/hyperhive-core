@@ -43,8 +43,6 @@ export async function analyze(db:Database,crew:Crew,market:Snapshot|Snapshot[],l
   const proposal=decisionInput(crew.id,decisionId,proposedId,proposed,null,proposedAt,'PROPOSED','SCOUT_PROPOSED','The Scout suggested this idea.');
   await db.transaction(tx=>appendDecision(tx,proposal));
   const m=pack.find(m=>m.market===card.market);if(!m){await db.transaction(tx=>appendDecision(tx,{...proposal,outcome:'REJECTED_BY_SIZER',reasonCode:'MARKET_NOT_ALLOWED',reason:'This market is outside the crew settings.'}));throw Error('Scout selected an unauthorized market');}
-  const duplicates=(await db.query<{n:string}>("SELECT count(*)::text n FROM cards WHERE crew_id=$1 AND lens=$2 AND body->'card'->>'market'=$3 AND body->'card'->>'side'=$4 AND created_at>$5",[crew.id,lens,card.market,card.side,Date.now()-86400000])).rows[0];
-  if(Number(duplicates.n)>=2){await db.transaction(tx=>appendDecision(tx,{...proposal,outcome:'REJECTED_BY_SIZER',reasonCode:'DUPLICATE_IDEA',reason:'The daily limit for this idea was reached.'}));return;}
   const criticism=await call(skeptic,SKEPTIC,{card,market:m},Decision);
   const verdict=Decision.parse(criticism.value),now=Date.now();
   const body={decisionId,card,model:suggestion.model,skepticModel:criticism.model,skepticPromptHash:criticism.promptHash,timings:{scout:{startedAt:suggestion.startedAt,finishedAt:suggestion.finishedAt},skeptic:{startedAt:criticism.startedAt,finishedAt:criticism.finishedAt}},promptHash:suggestion.promptHash,inputsHash:hash(pack),policyHash:hash(crew.policy)};
